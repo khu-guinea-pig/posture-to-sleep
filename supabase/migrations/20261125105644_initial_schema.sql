@@ -48,7 +48,6 @@ create table public.participants (
   analysis_retry_count     integer not null default 0 check (analysis_retry_count between 0 and 2),
   analysis_last_error      text,
   analysis_last_attempt_at timestamptz,
-  -- 미선택(NULL)이면 빈도·마지막 관측일 내림차순 첫 후보를 기본 목표 자세로 사용한다.
   selected_candidate_id    uuid
 );
 

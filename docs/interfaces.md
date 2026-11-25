@@ -1,6 +1,6 @@
 # 개발 인터페이스 계약 (v1)
 
-기준: [요구사항](requirements.md), [아키텍처](architecture.md), [데이터 계약](data-contract.md), [역할 분배](roles.md). 타입·필드·함수 시그니처는 코드와 SQL을 기준으로 하며, 이 문서는 개발자 간 호출 순서와 오류 처리 규칙을 설명한다. 구현과 실기기 검증은 진행 중이다.
+기준: [요구사항](requirements.md), [아키텍처](architecture.md), [데이터 계약](data-contract.md), [역할 분배](roles.md). 타입·필드·함수 시그니처는 코드와 SQL을 기준으로 하며, 이 문서는 개발자 간 호출 순서와 오류 처리 규칙을 설명한다.
 
 ## 1. 소유권과 공통 규칙
 
@@ -12,7 +12,7 @@
 
 - 전송 금지 데이터와 발생·수신 시각, 재전송 식별자 규칙은 [데이터 계약](data-contract.md#1-데이터-범위와-저장-위치)을 따른다.
 - 실제 호스트와 키는 환경별로 주입한다. Android에는 **publishable key만** 포함하고 secret/service key를 포함하지 않는다.
-- 이 설계에는 사용자 인증이 없다. `participant_id` 필터와 후보 소유권 검사는 요청자가 본인임을 증명하지 못한다. C는 실험 데이터의 노출 범위와 Data API 권한을 실험 시작 전에 검토해야 한다.
+- 이 설계에는 사용자 인증이 없다. `participant_id` 필터와 후보 소유권 검사는 요청자가 본인임을 증명하지 못한다.
 
 ## 2. A ↔ B: Android 내부 계약
 
@@ -25,7 +25,7 @@
 | `Pause` / `Resume` | `ACTIVE` / `PAUSED` | `INTERVENTION_PAUSED` / `INTERVENTION_RESUMED`를 기록. 수집·화면 효과·30초·30분 타이머 중단 / 같은 세션 ID로 재평가하고 타이머·가림 진행률을 0부터 시작 |
 | `CancelToday` | `ACTIVE` | `INTERVENTION_CANCELLED_TODAY`와 `SESSION_ENDED(CANCELLED_TODAY)`를 같은 세션에 기록하고 그날의 수집·개입을 중단; B는 화면 효과 해제 |
 | `TargetPostureHeld` | `ACTIVE`에서 B가 목표 자세 30초 유지 판정 | A가 `TARGET_POSTURE_HELD`를 기록; B가 화면 가림을 시작 |
-| `StageChanged` | `ACTIVE`에서 B의 개입 단계 전환 | A가 `INTERVENTION_STAGE_CHANGED`를 기록 |
+| `StageChanged` | `ACTIVE`에서 B의 개입 단계 전환 | A가 `INTERVENTION_STAGE_CHANGED`를 기록. `GUIDING` → `OBSCURING` 전환으로 화면 가림 시작을 나타냄 |
 | `CandidateSelected` | 후보 선택 RPC 성공 후 | A가 선택 상태를 갱신하고 `POSTURE_SELECTED`를 기록 |
 
 허용되지 않은 상태의 명령은 상태·이벤트를 바꾸지 않는다. `PAUSED` 중 화면 꺼짐은 세션을 종료하지 않으며, 화면 꺼짐 30분 종료 판정은 `ACTIVE`에서만 한다.
@@ -36,16 +36,15 @@
 
 앱의 함수·DTO는 [ExperimentApi.kt](../app/src/main/java/com/example/posturetosleep/data/ExperimentApi.kt), DB 테이블·RPC 시그니처는 [SQL 마이그레이션](../supabase/migrations/)을 기준으로 한다. 이 절은 함수가 HTTP로 연결되는 경로와 호출 순서·오류 처리 규칙을 정한다. 기본 경로는 `https://<project-ref>.supabase.co/rest/v1`이며 Android에는 publishable key만 포함한다.
 
-| `ExperimentApi` 호출 | HTTP 경계 | 성공 결과·실패 처리 |
+| `ExperimentApi` 호출 | HTTP 경계 | 상세 규칙 |
 | --- | --- | --- |
-| `registerParticipant` | `POST /participants` | 등록 성공 후에만 로컬 ID를 확정. ID 중복(`409`/`23505`)이면 다른 ID 입력 요청 |
-| `startMeasurement` | `POST /rpc/start_measurement` | 서버가 최초 시작 시각을 반환. 같은 ID로 재호출해도 시각 유지 |
-| `insertSamples` / `insertEvents` | `POST /sensor_samples` / `POST /intervention_events` | 서버가 확인한 UUID만 완료 처리. 중복·충돌·일반 오류는 3.3절 적용 |
-| `findSample` / `findEvent` | `GET /sensor_samples` / `GET /intervention_events` | 중복 UUID 발생 시 서버 행을 조회해 `received_at`을 제외한 전송 필드 비교 |
-| `getExperiment` / `getCandidates` | `GET /participants` / `GET /posture_candidates` | 단계 캐시 갱신 / 개인별 후보 조회 및 3.4절 정렬 적용 |
-| `selectCandidate` | `POST /rpc/select_posture_candidate` | 해당 참여자의 후보만 저장하고 선택 ID 반환. 실패 시 앱 선택 상태 유지 |
+| `registerParticipant` / `startMeasurement` | `POST /participants` / `POST /rpc/start_measurement` | 3.1절 |
+| `insertSamples` / `insertEvents` | `POST /sensor_samples` / `POST /intervention_events` | 3.2~3.3절 |
+| `findSample` / `findEvent` | `GET /sensor_samples` / `GET /intervention_events` | 3.3절 |
+| `getExperiment` / `getCandidates` | `GET /participants` / `GET /posture_candidates` | 3.4절 |
+| `selectCandidate` | `POST /rpc/select_posture_candidate` | 3.4절 |
 
-워커의 `complete_analysis`는 Android API가 아니며, 후보 저장과 단계 전환이 함께 성공하거나 함께 실패해야 한다. 요청·응답의 DB 타입은 SQL과 Kotlin 선언을 따른다.
+요청·응답의 DB 타입은 SQL과 Kotlin 선언을 따른다.
 
 ### 3.1 등록과 측정 시작
 
@@ -63,19 +62,12 @@ ID·필수 시각·로컬 집 위치 설정을 마친 뒤 `POST /participants`�
 
 ### 3.4 실험 단계와 자세 후보
 
-단계 조회가 성공하면 로컬 캐시를 갱신한다. 실패·오프라인에는 캐시가 `INTERVENING`일 때만 개입을 허용한다. 후보 조회는 빈도·마지막 관측일 내림차순, 후보 ID 오름차순으로 정렬하고, 선택값이 없으면 첫 후보를 보여준다. 후보가 0개이면 개입하지 않는다.
+단계 조회가 성공하면 로컬 캐시를 갱신한다. 실패·오프라인에는 캐시가 `INTERVENING`일 때만 개입을 허용한다. 후보 조회와 미선택 시 기본 후보는 [요구사항 US-08](requirements.md#us-08-목표-자세-후보-조회-및-선택)을 따른다. 후보가 0개이면 개입하지 않는다.
 
 후보 선택은 `POST /rpc/select_posture_candidate`가 해당 참여자의 후보인지 검증한다. 성공 응답 뒤에만 B가 A에게 선택 명령을 보내고, 다른 참여자의 후보나 존재하지 않는 후보는 선택 상태를 바꾸지 않는다.
 
 ### 3.5 분석 완료
 
 워커는 업로드 완료 이벤트가 확인된 참여자를 분석한다. 후보가 1개 이상이면 워커 전용 `complete_analysis` 호출로 후보 저장과 단계 전환을 함께 완료한다. 실패·후보 0개 처리와 최대 3회 재시도는 [아키텍처의 상태 전이](architecture.md#51-실험-단계-supabase-저장-analysisworker-변경)를 따른다.
-
-## 4. 구현·검증 항목
-
-- [ ] C: SQL 마이그레이션의 클라이언트 RPC 응답·권한과 중복 조회 경로를 검증
-- [ ] A/C: 100건 배치 부분 실패 시 대기 UUID와 재전송 동작을 통합 테스트로 확인
-- [ ] C/A: BedClassifier 텐서 형식, 내부 전처리 계산, 버전, Android 추론 결과 예시 인계
-- [ ] 실기기: 지오펜스 초기 진입·권한 철회, 백그라운드 수집, 화면 효과 범위 검증
 
 API 경로와 오류 코드의 기술적 근거: [Supabase Data REST API](https://supabase.com/docs/guides/api), [PostgREST RPC](https://docs.postgrest.org/en/stable/references/api/functions.html), [Supabase 오류 코드](https://supabase.com/docs/guides/api/rest/postgrest-error-codes), [Supabase API 보안](https://supabase.com/docs/guides/api/securing-your-api).
