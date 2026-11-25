@@ -1,0 +1,55 @@
+package com.example.posturetosleep.data
+
+import com.example.posturetosleep.core.ExperimentPhase
+import com.example.posturetosleep.core.GravityVector
+
+/** 전송 DTO에는 집 좌표·실제 GPS 위치·지오펜스 상태를 넣지 않는다. */
+data class SensorSampleUpload(
+    val sampleId: String,
+    val participantId: String,
+    val sessionId: String?,
+    val occurredAt: String,
+    val gravity: GravityVector,
+    val illuminanceLux: Double?,
+    val collectionPhase: ExperimentPhase,
+    val schemaVersion: Int = 1
+)
+
+data class InterventionEventUpload(
+    val eventId: String,
+    val participantId: String,
+    val sessionId: String?,
+    val eventType: String,
+    val occurredAt: String,
+    val payload: Map<String, Any?>,
+    val schemaVersion: Int = 1
+)
+
+data class ExperimentSnapshot(
+    val participantId: String,
+    val phase: ExperimentPhase,
+    val phaseUpdatedAt: String?,
+    val selectedCandidateId: String?
+)
+
+data class PostureCandidate(
+    val candidateId: String,
+    val participantId: String,
+    val representativeGravity: GravityVector,
+    val frequency: Int,
+    val lastObservedOn: String,
+    val analysisVersion: String
+)
+
+/** C의 Supabase 계약. A는 적재·단계 조회, B는 등록·후보 조회·선택에 사용한다. */
+interface ExperimentApi {
+    suspend fun registerParticipant(participantId: String, targetBedtime: String, wakeTime: String)
+    suspend fun startMeasurement(participantId: String): String
+    suspend fun getExperiment(participantId: String): ExperimentSnapshot
+    suspend fun getCandidates(participantId: String): List<PostureCandidate>
+    suspend fun selectCandidate(participantId: String, candidateId: String): String
+    suspend fun insertSamples(samples: List<SensorSampleUpload>): Set<String>
+    suspend fun insertEvents(events: List<InterventionEventUpload>): Set<String>
+    suspend fun findSample(sampleId: String): SensorSampleUpload?
+    suspend fun findEvent(eventId: String): InterventionEventUpload?
+}
