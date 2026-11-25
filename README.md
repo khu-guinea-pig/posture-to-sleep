@@ -55,3 +55,16 @@
 | `app/src/main/java/com/example/posturetosleep/ui` | B | 앱 실행 진입점 |
 
 Android SDK와 JDK 21을 설치한 뒤 `./gradlew :app:assembleDebug`로 빌드한다. 현재 화면에는 준비 메시지만 표시하며 센서 수집, 화면 개입, 로컬 저장, Supabase 연결은 아직 구현하지 않았다.
+
+## Supabase 스키마 관리
+
+DB 스키마의 변경 이력은 `supabase/migrations/`의 SQL 파일로 관리한다. Supabase GitHub 통합의 작업 디렉터리는 저장소 루트(`.`)이며, `main`에 병합된 새 마이그레이션을 운영 프로젝트에 적용하도록 설정할 수 있다. 이 방식에는 별도 GitHub Action이 필요하지 않다. 현재 원격 프로젝트에는 앱용 `public` 테이블과 마이그레이션이 없어, 첫 앱 스키마 SQL은 아직 작성되지 않았다.
+
+원격 DB는 PostgreSQL 16이고, 현재 고정된 Supabase CLI 3.4.0은 로컬 DB 버전으로 16을 지원하지 않아 로컬 설정은 17이다. 따라서 로컬 테스트에 통과한 SQL도 운영에 적용하기 전에 PostgreSQL 16 호환성을 검토한다.
+
+1. Node.js 20 이상과 Docker 호환 런타임을 준비하고 `npm ci`로 고정된 Supabase CLI를 설치한다.
+2. `npx supabase migration new <변경_이름>`으로 SQL 파일을 만든 뒤 변경 사항을 작성한다.
+3. `npx supabase start`와 `npx supabase db reset`으로 **로컬 DB**에서 처음부터 적용되는지 확인한다. `db reset`은 로컬 데이터를 지운다.
+4. SQL과 관련 코드·문서를 함께 PR로 검토하고 `main`에 병합한다. GitHub 통합에서 **Deploy to production**을 켜고 배포 브랜치를 `main`으로 지정하면 새 마이그레이션이 자동 적용된다.
+
+대시보드에서 스키마를 직접 변경했다면 다음 SQL을 쓰기 전에 `npx supabase link --project-ref yxxdhokcabvqjiedyhdl`와 `npx supabase db pull --remote`로 변경을 마이그레이션에 반영한다. 운영 DB에는 GitHub 통합과 로컬 `db push --remote`를 중복 사용하지 않는다. 연결 정보와 비밀번호는 저장소에 커밋하지 않는다. [Supabase GitHub 통합](https://supabase.com/docs/guides/deployment/branching/github-integration) · [마이그레이션 워크플로](https://supabase.com/docs/guides/local-development/cli-workflows)

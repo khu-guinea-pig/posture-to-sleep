@@ -34,3 +34,6 @@ app/build/
 local.properties
 .idea/
 *.iml
+
+# Supabase CLI
+node_modules/
