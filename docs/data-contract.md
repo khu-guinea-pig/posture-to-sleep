@@ -6,18 +6,20 @@
 
 ## 1. 데이터 범위와 저장 위치
 
-| 데이터 종류 | 목적 | 저장 위치 | 생성·변경 주체 |
-| --- | --- | --- | --- |
-| 참여자 ID·실험 설정 | 참여자 연결, 목표 취침 시각 관리 | Android / Supabase | Android |
-| 집 중심 좌표·지오펜스 반경 | 집 안 여부 판정 | **Android 로컬 전용** | Android |
-| 지오펜스 상태(isAtHome) | 취침 트리거 조건 평가 | **Android 로컬 전용** | GeofencingClient 연동 |
-| 자세·조도 센서 샘플 | 5일 자세 측정, 군집화, 실험 분석 | Android 로컬 → Supabase | Android |
-| 세션·개입 이벤트 | 개입 발생 및 변화 재구성 | Android 로컬 → Supabase | Android |
-| 업로드 오류·진단 기록 | 누락과 재시도 확인 | Android 로컬 / 필요한 비위치 진단 정보만 전송 | Android |
-| 실험 단계·분석 상태 | 측정·분석·개입 단계 관리 | Supabase | Raspberry Pi AnalysisWorker |
-| 자세 후보·대표 중력 벡터 | 목표 자세 선택과 개입 | Supabase → Android | AnalysisWorker |
-| 사용자가 선택한 목표 자세 | 이후 개입 기준 | Android / Supabase(participants.selected\_candidate\_id) | Android |
-| 침대 안/밖 판정 모델 | 로컬 트리거 판정 | **Android 앱에 내장** | Python에서 학습 후 앱 빌드에 포함 |
+
+| 데이터 종류                 | 목적                             | 저장 위치                                                | 생성·변경 주체             |
+| --------------------------- | -------------------------------- | -------------------------------------------------------- | --------------------------- |
+| 참여자 ID·실험 설정        | 참여자 연결, 목표 취침 시각 관리 | Android / Supabase                                       | Android                     |
+| 집 중심 좌표·지오펜스 반경 | 집 안 여부 판정                  | **Android 로컬 전용**                                    | Android                     |
+| 지오펜스 상태(isAtHome)     | 취침 트리거 조건 평가            | **Android 로컬 전용**                                    | GeofencingClient 연동       |
+| 자세·조도 센서 샘플        | 5일 자세 측정, 군집화, 실험 분석 | Android 로컬 → Supabase                                 | Android                     |
+| 세션·개입 이벤트           | 개입 발생 및 변화 재구성         | Android 로컬 → Supabase                                 | Android                     |
+| 업로드 오류·진단 기록      | 누락과 재시도 확인               | Android 로컬 / 필요한 비위치 진단 정보만 전송            | Android                     |
+| 실험 단계·분석 상태        | 측정·분석·개입 단계 관리       | Supabase                                                 | Raspberry Pi AnalysisWorker |
+| 자세 후보·대표 중력 벡터   | 목표 자세 선택과 개입            | Supabase → Android                                      | AnalysisWorker              |
+| 사용자가 선택한 목표 자세   | 이후 개입 기준                   | Android / Supabase(participants.selected\_candidate\_id) | Android                     |
+|                             |                                  |                                                          |                             |
+|                             |                                  |                                                          |                             |
 
 **전송 경계**
 
@@ -78,27 +80,28 @@
 
 공통 컬럼의 타입은 [SQL 마이그레이션](../supabase/migrations/)을 따른다. 아래 표는 `schema_version = 1`의 `payload` 계약이다. 표의 키는 필수이며, 표시하지 않은 키는 넣지 않는다. `{}`는 빈 JSON 객체다. UUID는 UUID 형식 문자열, 시각은 시간대 오프셋을 포함한 ISO 8601 문자열, 정수는 JSON 정수다. `session_id`·`occurred_at` 등 공통 컬럼은 `payload`에 복제하지 않는다.
 
-| event\_type | 발생 시점 | 필수 `payload` | 공통 컬럼·판정 규칙 |
-| --- | --- | --- | --- |
-| SESSION\_STARTED | 참여자가 개입을 수락한 시점 | `{}` | 새 `session_id`를 설정하고 수락 시각을 `occurred_at`에 기록 |
-| CONFIRMATION\_SHOWN | 개입 시작 여부 알림 표시 | `{}` | `session_id = NULL`; 표시 시각은 `occurred_at` |
-| CONFIRMATION\_RESPONDED | 시작 수락·거절 | `response`: `ACCEPT` / `DECLINE` | 거절 시 `session_id = NULL`, 수락 시 생성된 `session_id` |
-| INTERVENTION\_STARTED | 참여자가 수락하여 개입 시작 | `target_candidate_id`: UUID | 수락으로 시작한 세션에 기록 |
-| TARGET\_POSTURE\_HELD | 목표 자세를 30초 유지 | `held_duration_ms`: 30000 이상 정수 | 자세 유지 판정 시각을 `occurred_at`에 기록 |
-| INTERVENTION\_STAGE\_CHANGED | 개입 단계 변화 | `from_stage`, `to_stage`: `GUIDING` / `OBSCURING` | `GUIDING` → `OBSCURING`이 화면 가림 시작을 나타냄 |
-| INTERVENTION\_PAUSED | 참여자가 일시정지 | `{}` | 수집·화면 효과·30초·30분 타이머 중단 |
-| INTERVENTION\_RESUMED | 일시정지 해제 | `{}` | 같은 세션에서 재평가하고 타이머·가림 진행률 초기화 |
-| INTERVENTION\_CANCELLED\_TODAY | 당일 개입·센서 수집 취소 | `{}` | 같은 세션에 `SESSION_ENDED`도 기록 |
-| SESSION\_ENDED | 화면 꺼짐 30분 지속 또는 당일 취소 | `end_reason`: `SCREEN_OFF_30_MIN` / `CANCELLED_TODAY` | 종료 시각은 `occurred_at` |
-| POSTURE\_SELECTED | 참여자가 자세 후보 선택 | `candidate_id`: UUID | 서버에 선택 저장 성공 후 기록 |
-| SENSOR\_UNAVAILABLE | 중력 센서 미지원·읽기 실패·권한 철회 | `sensor_type`: `GRAVITY`; `reason`: `UNSUPPORTED` / `READ_ERROR` / `PERMISSION_REVOKED` | 자세 샘플은 만들지 않음 |
-| MEASUREMENT\_UPLOAD\_COMPLETED | 5일 측정 샘플 업로드가 모두 성공한 시점 | `measurement_started_at`, `measurement_ended_at`: 시각 | 워커 분석 시작 조건 |
-| SCREEN\_TURNED\_ON | 스마트폰 화면이 켜질 때 | `{}` | 변경 시각은 `occurred_at` |
-| SCREEN\_TURNED\_OFF | 스마트폰 화면이 꺼질 때 | `{}` | 변경 시각은 `occurred_at` |
-| TIMING\_INTERRUPTED | 재부팅으로 지속 시간 판정 초기화 | `reason`: `DEVICE_REBOOT`; `interrupted_timer_type`: `POSTURE_HOLD` / `SCREEN_OFF` | 중단 시각은 `occurred_at` |
-| UPLOAD\_FAILED | 전송 실패 | `error_code`: 문자열; `retry_count`: 0 이상 정수 | 위치 정보·자유 입력은 기록하지 않음 |
-| EXPERIMENT\_PHASE\_CHANGED | 워커가 단계 변경 | `from_phase`, `to_phase`: SQL의 `experiment_phase` 값 | 세션과 무관하므로 `session_id = NULL` |
-| ANALYSIS\_FAILED | 워커 분석 실패 | `error_code`: 문자열; `retry_number`: 0~2 정수 | 세션과 무관하므로 `session_id = NULL` |
+
+| event\_type                    | 발생 시점                               | 필수`payload`                                                                           | 공통 컬럼·판정 규칙                                       |
+| ------------------------------ | --------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| SESSION\_STARTED               | 참여자가 개입을 수락한 시점             | `{}`                                                                                    | 새`session_id`를 설정하고 수락 시각을 `occurred_at`에 기록 |
+| CONFIRMATION\_SHOWN            | 개입 시작 여부 알림 표시                | `{}`                                                                                    | `session_id = NULL`; 표시 시각은 `occurred_at`             |
+| CONFIRMATION\_RESPONDED        | 시작 수락·거절                         | `response`: `ACCEPT` / `DECLINE`                                                        | 거절 시`session_id = NULL`, 수락 시 생성된 `session_id`    |
+| INTERVENTION\_STARTED          | 참여자가 수락하여 개입 시작             | `target_candidate_id`: UUID                                                             | 수락으로 시작한 세션에 기록                                |
+| TARGET\_POSTURE\_HELD          | 목표 자세를 30초 유지                   | `held_duration_ms`: 30000 이상 정수                                                     | 자세 유지 판정 시각을`occurred_at`에 기록                  |
+| INTERVENTION\_STAGE\_CHANGED   | 개입 단계 변화                          | `from_stage`, `to_stage`: `GUIDING` / `OBSCURING`                                       | `GUIDING` → `OBSCURING`이 화면 가림 시작을 나타냄         |
+| INTERVENTION\_PAUSED           | 참여자가 일시정지                       | `{}`                                                                                    | 수집·화면 효과·30초·30분 타이머 중단                    |
+| INTERVENTION\_RESUMED          | 일시정지 해제                           | `{}`                                                                                    | 같은 세션에서 재평가하고 타이머·가림 진행률 초기화        |
+| INTERVENTION\_CANCELLED\_TODAY | 당일 개입·센서 수집 취소               | `{}`                                                                                    | 같은 세션에`SESSION_ENDED`도 기록                          |
+| SESSION\_ENDED                 | 화면 꺼짐 30분 지속 또는 당일 취소      | `end_reason`: `SCREEN_OFF_30_MIN` / `CANCELLED_TODAY`                                   | 종료 시각은`occurred_at`                                   |
+| POSTURE\_SELECTED              | 참여자가 자세 후보 선택                 | `candidate_id`: UUID                                                                    | 서버에 선택 저장 성공 후 기록                              |
+| SENSOR\_UNAVAILABLE            | 중력 센서 미지원·읽기 실패·권한 철회  | `sensor_type`: `GRAVITY`; `reason`: `UNSUPPORTED` / `READ_ERROR` / `PERMISSION_REVOKED` | 자세 샘플은 만들지 않음                                    |
+| MEASUREMENT\_UPLOAD\_COMPLETED | 5일 측정 샘플 업로드가 모두 성공한 시점 | `measurement_started_at`, `measurement_ended_at`: 시각                                  | 워커 분석 시작 조건                                        |
+| SCREEN\_TURNED\_ON             | 스마트폰 화면이 켜질 때                 | `{}`                                                                                    | 변경 시각은`occurred_at`                                   |
+| SCREEN\_TURNED\_OFF            | 스마트폰 화면이 꺼질 때                 | `{}`                                                                                    | 변경 시각은`occurred_at`                                   |
+| TIMING\_INTERRUPTED            | 재부팅으로 지속 시간 판정 초기화        | `reason`: `DEVICE_REBOOT`; `interrupted_timer_type`: `POSTURE_HOLD` / `SCREEN_OFF`      | 중단 시각은`occurred_at`                                   |
+| UPLOAD\_FAILED                 | 전송 실패                               | `error_code`: 문자열; `retry_count`: 0 이상 정수                                        | 위치 정보·자유 입력은 기록하지 않음                       |
+| EXPERIMENT\_PHASE\_CHANGED     | 워커가 단계 변경                        | `from_phase`, `to_phase`: SQL의 `experiment_phase` 값                                   | 세션과 무관하므로`session_id = NULL`                       |
+| ANALYSIS\_FAILED               | 워커 분석 실패                          | `error_code`: 문자열; `retry_number`: 0~2 정수                                          | 세션과 무관하므로`session_id = NULL`                       |
 
 - 개입 시작 거절 시 세션을 생성하지 않고 거절 사건을 기록한다. 10분 뒤 조건을 다시 평가하며, 나중에 수락하면 그때 새 세션을 생성한다. 개입 전환·거절 등의 사건을 구분하여 실험 흐름을 복원할 수 있어야 한다.
 - 위치 정보 유출을 피하기 위해 서버 이벤트에 개별 위치 판정값이나 지오펜스 ENTER/EXIT 시각을 기록하지 않는다. 알림 표시와 개입 시작 사건으로 실험 흐름을 확인한다.
