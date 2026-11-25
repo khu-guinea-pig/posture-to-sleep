@@ -1,10 +1,10 @@
 -- posture-to-sleep 초기 스키마 (v1)
 --
 -- 기준 문서:
---   docs/data-contract.md §3(저장 의미)
+--   docs/data-contract.md §3(데이터 불변식)
 --   docs/interfaces.md §3(Android ↔ Supabase HTTP 계약)
 --
--- 확정된 타입 규칙(data-contract.md §3):
+-- 이 마이그레이션이 정의하는 타입 규칙:
 --   participant_id        TEXT PK
 --   sample_id / event_id  UUID PK (Android가 생성해 전송, 재전송 시 동일 값 유지)
 --   occurred_at / received_at  TIMESTAMPTZ (received_at은 서버 최초 적재 시 now())

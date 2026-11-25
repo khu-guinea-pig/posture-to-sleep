@@ -16,17 +16,36 @@
 
 ## 2. A ↔ B: Android 내부 계약
 
-타입과 함수 시그니처는 [AppContract.kt](../app/src/main/java/com/example/posturetosleep/core/AppContract.kt), 모델 호출 계약은 [BedClassifier.kt](../app/src/main/java/com/example/posturetosleep/core/BedClassifier.kt)를 기준으로 한다. B는 `AppState`를 읽고 변경을 `AppCommand`로 요청하며, A의 상태 객체를 직접 수정하지 않는다.
+타입과 함수 시그니처는 [AppContract.kt](../app/src/main/java/com/example/posturetosleep/core/AppContract.kt), 모델 호출 계약은 [BedClassifier.kt](../app/src/main/java/com/example/posturetosleep/core/BedClassifier.kt)를 기준으로 한다. B는 `AppState`를 읽고 `AppCommand`로 변경을 요청한다. A가 발행한 상태와 로컬에 기록한 이벤트를 명령의 관찰 가능한 결과로 본다.
 
-- `CONFIRMATION`에서 B가 수락 명령을 보내면 A는 새 세션 ID를 만들고 `SESSION_STARTED`, 수락 응답, `INTERVENTION_STARTED`를 로컬에 기록한 뒤 `ACTIVE`를 발행한다. 거절하면 세션 없이 응답을 기록하고 10분 뒤 트리거를 다시 평가한다.
-- 일시정지 시 A는 수집·화면 꺼짐 타이머를, B는 화면 효과·자세 유지 타이머를 멈춘다. 재개 시 같은 세션 ID를 유지하고 각 타이머와 가림 진행률을 0으로 초기화한다. 일시정지 중 화면 꺼짐은 세션을 종료하지 않는다.
-- 당일 취소 시 A는 취소와 세션 종료 이벤트를 기록하고 그날의 수집·개입을 멈춘다. B는 화면 효과를 해제한다. 화면 꺼짐 30분 종료 판정은 `ACTIVE`에서만 한다.
-- 명령은 현재 상태에서 허용될 때만 적용한다. 후보 선택을 서버에 저장한 뒤 B가 A에게 선택 명령을 보내면 A가 선택 상태와 `POSTURE_SELECTED`를 기록한다.
+| 명령 | 허용 상태·선행 조건 | A/B가 관찰할 결과 |
+| --- | --- | --- |
+| `AcceptIntervention` | `CONFIRMATION` | A가 새 세션 ID를 만들고 `SESSION_STARTED`, `CONFIRMATION_RESPONDED(ACCEPT)`, `INTERVENTION_STARTED`를 기록한 뒤 `ACTIVE`를 발행 |
+| `DeclineIntervention` | `CONFIRMATION` | 세션 없이 `CONFIRMATION_RESPONDED(DECLINE)`를 기록하고 10분 뒤 트리거 재평가 |
+| `Pause` / `Resume` | `ACTIVE` / `PAUSED` | `INTERVENTION_PAUSED` / `INTERVENTION_RESUMED`를 기록. 수집·화면 효과·30초·30분 타이머 중단 / 같은 세션 ID로 재평가하고 타이머·가림 진행률을 0부터 시작 |
+| `CancelToday` | `ACTIVE` | `INTERVENTION_CANCELLED_TODAY`와 `SESSION_ENDED(CANCELLED_TODAY)`를 같은 세션에 기록하고 그날의 수집·개입을 중단; B는 화면 효과 해제 |
+| `TargetPostureHeld` | `ACTIVE`에서 B가 목표 자세 30초 유지 판정 | A가 `TARGET_POSTURE_HELD`를 기록; B가 화면 가림을 시작 |
+| `StageChanged` | `ACTIVE`에서 B의 개입 단계 전환 | A가 `INTERVENTION_STAGE_CHANGED`를 기록 |
+| `CandidateSelected` | 후보 선택 RPC 성공 후 | A가 선택 상태를 갱신하고 `POSTURE_SELECTED`를 기록 |
+
+허용되지 않은 상태의 명령은 상태·이벤트를 바꾸지 않는다. `PAUSED` 중 화면 꺼짐은 세션을 종료하지 않으며, 화면 꺼짐 30분 종료 판정은 `ACTIVE`에서만 한다.
+
 - A는 최근 10초의 원시 중력 벡터 10개를 C의 모델 어댑터에 전달한다. 입력 부족·센서 오류·추론 오류는 앱에서 `UNKNOWN`으로 처리한다. C는 모델 파일·버전·입력 텐서 형식·내부 전처리 규격을 제공한다.
 
 ## 3. Android ↔ Supabase: 공통 HTTP 계약
 
-앱의 함수·DTO는 [ExperimentApi.kt](../app/src/main/java/com/example/posturetosleep/data/ExperimentApi.kt), DB 테이블·RPC 시그니처는 [SQL 마이그레이션](../supabase/migrations/)을 기준으로 한다. 아래는 이 두 파일에 없는 호출 순서와 오류 처리 규칙이다. 기본 경로는 `https://<project-ref>.supabase.co/rest/v1`이며 Android에는 publishable key만 포함한다.
+앱의 함수·DTO는 [ExperimentApi.kt](../app/src/main/java/com/example/posturetosleep/data/ExperimentApi.kt), DB 테이블·RPC 시그니처는 [SQL 마이그레이션](../supabase/migrations/)을 기준으로 한다. 이 절은 함수가 HTTP로 연결되는 경로와 호출 순서·오류 처리 규칙을 정한다. 기본 경로는 `https://<project-ref>.supabase.co/rest/v1`이며 Android에는 publishable key만 포함한다.
+
+| `ExperimentApi` 호출 | HTTP 경계 | 성공 결과·실패 처리 |
+| --- | --- | --- |
+| `registerParticipant` | `POST /participants` | 등록 성공 후에만 로컬 ID를 확정. ID 중복(`409`/`23505`)이면 다른 ID 입력 요청 |
+| `startMeasurement` | `POST /rpc/start_measurement` | 서버가 최초 시작 시각을 반환. 같은 ID로 재호출해도 시각 유지 |
+| `insertSamples` / `insertEvents` | `POST /sensor_samples` / `POST /intervention_events` | 서버가 확인한 UUID만 완료 처리. 중복·충돌·일반 오류는 3.3절 적용 |
+| `findSample` / `findEvent` | `GET /sensor_samples` / `GET /intervention_events` | 중복 UUID 발생 시 서버 행을 조회해 `received_at`을 제외한 전송 필드 비교 |
+| `getExperiment` / `getCandidates` | `GET /participants` / `GET /posture_candidates` | 단계 캐시 갱신 / 개인별 후보 조회 및 3.4절 정렬 적용 |
+| `selectCandidate` | `POST /rpc/select_posture_candidate` | 해당 참여자의 후보만 저장하고 선택 ID 반환. 실패 시 앱 선택 상태 유지 |
+
+워커의 `complete_analysis`는 Android API가 아니며, 후보 저장과 단계 전환이 함께 성공하거나 함께 실패해야 한다. 요청·응답의 DB 타입은 SQL과 Kotlin 선언을 따른다.
 
 ### 3.1 등록과 측정 시작
 
