@@ -86,10 +86,7 @@ flowchart LR
 
 - [ ] 실제 Android 모듈 및 의존 방향 결정
 
-- <u>BedClassifier 모델 입력은 기기 X/Y/Z축의 원시 중력 벡터 시퀀스이고 출력은 IN\_BED / OUT\_OF\_BED / UNKNOWN이다. UNKNOWN은 침대 안 조건 미충족으로 처리한다. 조도·지오펜스는 TriggerEvaluator가 별도로 평가한다.</u>
-- <u>BedClassifier 입력 윈도우는 최근 10초·10개 샘플로 확정한다. Android는 원시 중력 벡터를 전달하고 전처리는 BedClassifier 내부에서 수행한다.</u>
-
-- [ ] BedClassifier 내부 전처리의 구체적인 계산 규격 인계
+- <u>학습 모델의 정상 출력은 IN\_BED / OUT\_OF\_BED이며, Android의 BedClassifier는 결측·입력 부족·추론 오류를 UNKNOWN으로 처리한다. UNKNOWN은 침대 안 조건 미충족으로 처리한다. 조도·지오펜스는 TriggerEvaluator가 별도로 평가한다.</u>
 
 ## 4. 런타임 흐름
 
@@ -113,7 +110,6 @@ flowchart LR
 
 - [ ] 정상 흐름 시퀀스 다이어그램
 - [ ] 네트워크 단절/권한 철회 시퀀스
-- [x] <u>실험 단계 조회 실패 시 마지막 로컬 단계 캐시가 INTERVENING이면 개입 허용, 그 외에는 불허</u>
 
 ## 5. 상태 전이 명세
 
@@ -157,7 +153,6 @@ flowchart LR
 
 - <u>실험 종료 후에는 앱을 사용하지 않으므로 별도의 기간 만료에 따른 자동 개입 중단은 구현하지 않는다. 실험 단계는 INTERVENING으로 유지한다.</u>
 
-- [x] <u>오프라인·서버 단계 조회 실패 시 마지막 로컬 단계가 INTERVENING인 경우에만 개입하고, 샘플·이벤트는 로컬 저장 후 연결 복구 시 동기화</u>
 
 ## 6. 기술 제약 및 위험
 
@@ -171,10 +166,7 @@ flowchart LR
 - [ ] Supabase 관리자 권한 키(service\_role 등)가 Android 앱에 포함되지 않도록 확인
 - [ ] Foreground Service/배터리 정책/OS 버전 차이
 - [ ] 학습한 침대 안/밖 분류 모델의 앱 내장 형식·추론 성능 검증(모델 변경 시 앱 업데이트 필요)
-- [x] <u>단일 Raspberry Pi 호스트에서 cron 실행 시 flock으로 중복 실행 방지하고, 남은 ANALYZING은 다음 실행에 최대 3회 범위에서 복구</u>
 - [ ] <u>Raspberry Pi 또는 cron 자체가 실행되지 않는 장애의 감지·운영자 알림 방식</u>
-- [x] <u>분석 최초 1회·재시도 2회로 최대 3회, 이후 FAILED 유지·연구자 수동 확인</u>
-- [x] <u>cron + flock 단일 워커로 순차 처리, 잔존 ANALYZING을 다음 실행에서 복구. 시작 전 시도 횟수 기록(최대 3회), 자세 후보 저장·INTERVENING 전환은 단일 DB 트랜잭션</u>
 
 ## 7. 공통 설계 원칙
 
@@ -184,7 +176,7 @@ flowchart LR
 - 실험 단계의 최종 변경 책임은 AnalysisWorker, Android 세션 상태는 SessionManager, 화면 개입 진행 상태는 InterventionController가 담당한다.
 - 실험 단계와 분석 결과를 Supabase에 저장하며, Android는 해당 값을 조회한다. 침대 안/밖 모델은 앱에 내장하므로 모델 다운로드 API를 만들지 않는다.
 - <u>집 좌표 및 실제 GPS 위치는 Android 로컬 전용이다. Supabase로 전송되는 센서·설정·이벤트와 로그에서 위치 좌표를 제외한다.</u>
-- <u>서버 스키마는 참여자 TEXT PK, 샘플·이벤트 UUID PK, session\_id UUID nullable, participants.selected\_candidate\_id UUID nullable(FK), occurred\_at/received\_at TIMESTAMPTZ(후자는 서버가 최초 적재 시 설정), DOUBLE PRECISION 센서 값, JSONB 페이로드 및 (participant\_id, occurred\_at) 인덱스를 기준으로 한다. schema\_version은 초기값 1이고 SQL 마이그레이션으로 변경한다.</u>
+- 서버 테이블·타입·제약 조건의 기준은 [SQL 마이그레이션](../supabase/migrations/)이다.
 - <u>개발자 A가 Android SyncWorker를 구현하고 개발자 C가 Supabase 테이블·적재 인터페이스·멱등 처리·원자적 갱신 RPC를 제공한다.</u>
 - <u>서버 데이터 삭제 및 동의 철회는 참여자 확인 후 연구자가 수동 처리한다. 보존 기간은 연구 참여 동의서 확정 시 결정한다.</u>
 
