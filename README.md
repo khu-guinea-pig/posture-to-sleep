@@ -30,13 +30,12 @@
 
 | 문서 | 내용 |
 | --- | --- |
-| [요구사항](docs/requirements.md) | 제품 범위, 사용자 시나리오, User Story와 인수 기준 |
-| [아키텍처](docs/architecture.md) | Android·Supabase·분석 워커의 경계, 상태 전이와 기술 제약 |
-| [데이터 계약](docs/data-contract.md) | 저장 위치, 데이터 의미, 이벤트·적재 규칙 |
+| [제품 동작과 검증 기준](docs/requirements.md) | 제품 범위, 사용자 시나리오, User Story와 인수 기준 |
+| [시스템 구조와 상태 전이](docs/architecture.md) | Android·Supabase·분석 워커의 경계, 상태 전이와 기술 제약 |
+| [데이터·API 규약](docs/data-contract.md) | 데이터·이벤트 의미, 저장·전송 규칙, 호출 순서와 오류 처리 |
 | [역할 분배](docs/roles.md) | 개발자 A/B/C의 책임, 공동 인터페이스와 개발 순서 |
-| [개발 인터페이스 계약 v1](docs/interfaces.md) | Android·Supabase 호출 순서와 오류 처리 규칙 |
 
-앞의 네 문서는 Notion 원문을 바탕으로 작성하고 이후 결정 사항을 반영해 수정했다. 각 파일 상단에 원문 링크와 최초 가져온 시각을 적었다.
+위 네 문서는 Notion 원문을 바탕으로 작성하고 이후 결정 사항을 반영해 수정했다. 각 파일 상단에 원문 링크와 최초 가져온 시각을 적었다.
 
 ## 개발 환경
 

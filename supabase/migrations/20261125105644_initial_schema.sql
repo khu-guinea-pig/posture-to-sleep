@@ -2,7 +2,7 @@
 --
 -- 기준 문서:
 --   docs/data-contract.md §3(데이터 불변식)
---   docs/interfaces.md §3(Android ↔ Supabase HTTP 계약)
+--   docs/data-contract.md §7(호출 순서와 오류 처리)
 --
 -- 이 마이그레이션이 정의하는 타입 규칙:
 --   participant_id        TEXT PK
@@ -14,7 +14,7 @@
 --   샘플·이벤트에 (participant_id, occurred_at) 인덱스
 --
 -- 개인정보 정책: 집 좌표·GPS 좌표·isAtHome은 어디에도 저장하지 않는다.
--- MVP는 사용자 인증이 없으므로 RLS를 적용하지 않는다(data-contract.md §7).
+-- MVP는 사용자 인증이 없으므로 RLS를 적용하지 않는다(data-contract.md §8).
 
 -- ============================================================================
 -- enum types
@@ -133,7 +133,7 @@ create index analysis_attempts_participant_idx
 --
 -- 사용자 인증이 없는 MVP다. 앱의 participants 직접 UPDATE를 제한하고,
 -- 필요한 갱신만 권한이 제한된 함수에서 수행한다.
--- participant_id만으로 호출자를 인증할 수는 없다(interfaces.md §1).
+-- participant_id만으로 호출자를 인증할 수는 없다(data-contract.md §8).
 -- ============================================================================
 
 -- 실험 시작 시 measurement_started_at을 최초 1회만 서버 시각으로 설정하고 반환한다.

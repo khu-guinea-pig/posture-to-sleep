@@ -54,7 +54,7 @@
 
 ## 3. 공동 인터페이스
 
-Android 내부 타입·명령은 [AppContract.kt](../app/src/main/java/com/example/posturetosleep/core/AppContract.kt), 전송 DTO·API 함수는 [ExperimentApi.kt](../app/src/main/java/com/example/posturetosleep/data/ExperimentApi.kt), DB 구조·RPC는 [SQL 마이그레이션](../supabase/migrations/)을 기준으로 한다. 호출 순서와 오류 처리는 [개발 인터페이스 계약](interfaces.md)을 따른다.
+Android 내부 타입·명령은 [AppContract.kt](../app/src/main/java/com/example/posturetosleep/core/AppContract.kt), 전송 DTO·API 함수는 [ExperimentApi.kt](../app/src/main/java/com/example/posturetosleep/data/ExperimentApi.kt), DB 구조·RPC는 [SQL 마이그레이션](../supabase/migrations/)을 기준으로 한다. 호출 순서와 오류 처리는 [데이터·API 규약](data-contract.md#7-호출-순서와-오류-처리)을 따른다.
 
 - A는 센서·트리거·세션 상태와 Android SyncWorker를 소유한다.
 - B는 화면 효과와 사용자의 명령·자세 선택 UI를 소유한다.
