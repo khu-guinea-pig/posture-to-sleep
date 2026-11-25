@@ -1,31 +1,70 @@
 # posture-to-sleep
 
-자기 전 누워서 폰을 사용하면 감지해, 평소 잠드는 자세로 유도하고 폰을 내려놓게 하는 Android 수면 넛지 앱
+취침 전 침대에서 스마트폰을 사용하는 상황을 감지해, 측정 기간에 관측된 자세 중 선택한 목표 자세로 유도하고 스마트폰 사용 중단을 돕는 Android 수면 넛지 앱
 
-> 상태: 개발 준비 중 (기술 스택과 세부 설계는 팀 협의 후 확정)
+> 상태: 개발 준비 중 (최소 Android 12, 세부 구현은 개발하며 결정)
 
 ## 동작 방식
 
-1. **트리거**: 아래 조건을 모두 만족하면 개입을 시작한다.
-   - 집에 있음 (GPS)
-   - 조도 < 10 lux가 일정 시간 유지
-   - 누운 자세로 폰 사용 5분 지속
-   - 취침 시간대 (목표 취침 시각 30분 전 ~ 기상 시각)
-2. **넛지 1 · 입면 자세 유도 (흑백화)**: 목표 자세가 아니면 화면을 흑백으로 바꾸고, 목표 자세를 취하면 즉시 컬러로 되돌린다.
-3. **넛지 2 · 폰 내려놓기 (점진적 화면 가림 + 팝업)**: 반투명 막이 서서히 화면을 가리고, 가림이 최대가 되면 팝업으로 알린다. 폰을 평평하게 내려놓으면 끝난다.
+1. **트리거**: 다음 조건을 모두 만족하면 알림으로 개입 시작 여부를 묻는다.
+   - 로컬 지오펜스로 집 안임을 확인 (기본 반경 100m)
+   - 최근 10초 조도 중앙값 < 3 lux
+   - 앱 내장 모델이 침대 안으로 판정한 상태에서 스마트폰 사용 5분
+   - 목표 취침 시각 30분 전부터 기상 시각까지
+2. **넛지 1 · 목표 자세 유도**: 현재 자세와 목표 자세의 각도 차이에 따라 화면 채도를 조절한다. 목표 자세 도달 각도는 실험하며 결정한다.
+3. **넛지 2 · 스마트폰 사용 중단**: 목표 자세를 30초 유지하면 점진적 화면 가림을 시작한다. 구체적인 표현과 진행 방식은 프로토타입을 보며 결정한다.
 
 모든 넛지는 사용을 막지 않는다. 사용자는 약간 불편한 상태로 계속 쓸 수도 있다.
 
 ## 목표 자세는 어떻게 정하나
 
-1. 약 7일간 개입 없이 측정만 한다.
-2. 1초 평균 중력 벡터(gx, gy, gz)로 자세를 군집화한다.
-3. 입면 직전 5분의 자세로 개인의 대표(목표) 자세를 정한다. 결정 방식은 팀 논의로 확정한다.
+1. 5일간 개입 없이 자세 데이터를 측정하고, 원시 중력 벡터를 1초 간격으로 기록한다.
+2. 외부 Python 워커가 측정 기간에 관측된 스마트폰 사용 자세를 군집화해 후보를 저장한다. 이 후보를 실제 수면 진입 순간의 자세로 단정하지 않는다.
+3. 참여자가 앱에서 목표 자세 후보를 선택한다. 선택하지 않으면 빈도와 마지막 관측일 순으로 첫 번째 후보를 사용한다.
 
 ## 관련 저장소
 
 - [bed-entry-demo](https://github.com/hyroh5/bed-entry-demo): 입면 자세 데이터 수집 앱(iOS)과 분석 노트북. 군집화, 목표 자세 검증, 침대 안/밖 비교를 담고 있다.
 
+## 프로젝트 문서
+
+| 문서 | 내용 |
+| --- | --- |
+| [요구사항](docs/requirements.md) | 제품 범위, 사용자 시나리오, User Story와 인수 기준 |
+| [아키텍처](docs/architecture.md) | Android·Supabase·분석 워커의 경계, 상태 전이와 기술 제약 |
+| [데이터 계약](docs/data-contract.md) | 저장 위치, 테이블·이벤트 필드, 적재 및 분석 규칙 |
+| [역할 분배](docs/roles.md) | 개발자 A/B/C의 책임, 공동 인터페이스와 개발 순서 |
+| [개발 인터페이스 계약 v1](docs/interfaces.md) | 확정된 Android 내부 계약과 Supabase 요청·응답 예시 |
+
+앞의 네 문서는 Notion 원문을 Markdown으로 옮긴 스냅샷이며, 각 파일 상단에 원문 링크와 가져온 시각을 적었다.
+
 ## 개발 환경
 
-- Android (최소 버전, 언어, UI 프레임워크는 협의 후 기재)
+- Android 12 이상
+- Supabase: 위치 좌표를 제외한 센서 샘플·이벤트 적재, 실험 단계와 자세 후보 저장
+- Raspberry Pi의 Python 워커: 측정 데이터 분석과 실험 단계 전환
+
+## 앱 구조
+
+현재는 단일 `app` 모듈의 컴파일 가능한 초기 뼈대다. `com.example.posturetosleep`은 임시 패키지명이다.
+
+| 경로 | 담당 경계 | 현재 내용 |
+| --- | --- | --- |
+| `app/src/main/java/com/example/posturetosleep/core` | A ↔ B, C → A | 앱 상태·명령과 침대 분류 모델 인터페이스 |
+| `app/src/main/java/com/example/posturetosleep/data` | A/B ↔ C | Supabase 전송 DTO와 API 인터페이스 |
+| `app/src/main/java/com/example/posturetosleep/ui` | B | 앱 실행 진입점 |
+
+Android SDK와 JDK 21을 설치한 뒤 `./gradlew :app:assembleDebug`로 빌드한다. 현재 화면에는 준비 메시지만 표시하며 센서 수집, 화면 개입, 로컬 저장, Supabase 연결은 아직 구현하지 않았다.
+
+## Supabase 스키마 관리
+
+DB 스키마의 변경 이력은 `supabase/migrations/`의 SQL 파일로 관리한다. Supabase GitHub 통합의 작업 디렉터리는 저장소 루트(`.`)이며, `main`에 병합된 새 마이그레이션을 운영 프로젝트에 적용하도록 설정할 수 있다. 이 방식에는 별도 GitHub Action이 필요하지 않다. 현재 원격 프로젝트에는 앱용 `public` 테이블과 마이그레이션이 없어, 첫 앱 스키마 SQL은 아직 작성되지 않았다.
+
+원격 DB는 PostgreSQL 16이고, 현재 고정된 Supabase CLI 3.4.0은 로컬 DB 버전으로 16을 지원하지 않아 로컬 설정은 17이다. 따라서 로컬 테스트에 통과한 SQL도 운영에 적용하기 전에 PostgreSQL 16 호환성을 검토한다.
+
+1. Node.js 20 이상과 Docker 호환 런타임을 준비하고 `npm ci`로 고정된 Supabase CLI를 설치한다.
+2. `npx supabase migration new <변경_이름>`으로 SQL 파일을 만든 뒤 변경 사항을 작성한다.
+3. `npx supabase start`와 `npx supabase db reset`으로 **로컬 DB**에서 처음부터 적용되는지 확인한다. `db reset`은 로컬 데이터를 지운다.
+4. SQL과 관련 코드·문서를 함께 PR로 검토하고 `main`에 병합한다. GitHub 통합에서 **Deploy to production**을 켜고 배포 브랜치를 `main`으로 지정하면 새 마이그레이션이 자동 적용된다.
+
+대시보드에서 스키마를 직접 변경했다면 다음 SQL을 쓰기 전에 `npx supabase link --project-ref yxxdhokcabvqjiedyhdl`와 `npx supabase db pull --remote`로 변경을 마이그레이션에 반영한다. 운영 DB에는 GitHub 통합과 로컬 `db push --remote`를 중복 사용하지 않는다. 연결 정보와 비밀번호는 저장소에 커밋하지 않는다. [Supabase GitHub 통합](https://supabase.com/docs/guides/deployment/branching/github-integration) · [마이그레이션 워크플로](https://supabase.com/docs/guides/local-development/cli-workflows)
