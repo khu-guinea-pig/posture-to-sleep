@@ -30,13 +30,12 @@
 
 | 문서 | 내용 |
 | --- | --- |
-| [요구사항](docs/requirements.md) | 제품 범위, 사용자 시나리오, User Story와 인수 기준 |
-| [아키텍처](docs/architecture.md) | Android·Supabase·분석 워커의 경계, 상태 전이와 기술 제약 |
-| [데이터 계약](docs/data-contract.md) | 저장 위치, 테이블·이벤트 필드, 적재 및 분석 규칙 |
+| [제품 동작과 검증 기준](docs/requirements.md) | 제품 범위, 사용자 시나리오, User Story와 인수 기준 |
+| [시스템 구조와 상태 전이](docs/architecture.md) | Android·Supabase·분석 워커의 경계, 상태 전이와 기술 제약 |
+| [데이터·API 규약](docs/data-contract.md) | 데이터·이벤트 의미, 저장·전송 규칙, 호출 순서와 오류 처리 |
 | [역할 분배](docs/roles.md) | 개발자 A/B/C의 책임, 공동 인터페이스와 개발 순서 |
-| [개발 인터페이스 계약 v1](docs/interfaces.md) | 확정된 Android 내부 계약과 Supabase 요청·응답 예시 |
 
-앞의 네 문서는 Notion 원문을 Markdown으로 옮긴 스냅샷이며, 각 파일 상단에 원문 링크와 가져온 시각을 적었다.
+위 네 문서는 Notion 원문을 바탕으로 작성하고 이후 결정 사항을 반영해 수정했다. 각 파일 상단에 원문 링크와 최초 가져온 시각을 적었다.
 
 ## 개발 환경
 
@@ -58,7 +57,7 @@ Android SDK와 JDK 21을 설치한 뒤 `./gradlew :app:assembleDebug`로 빌드�
 
 ## Supabase 스키마 관리
 
-DB 스키마의 변경 이력은 `supabase/migrations/`의 SQL 파일로 관리한다. Supabase GitHub 통합의 작업 디렉터리는 저장소 루트(`.`)이며, `main`에 병합된 새 마이그레이션을 운영 프로젝트에 적용하도록 설정할 수 있다. 이 방식에는 별도 GitHub Action이 필요하지 않다. 현재 원격 프로젝트에는 앱용 `public` 테이블과 마이그레이션이 없어, 첫 앱 스키마 SQL은 아직 작성되지 않았다.
+DB 스키마의 변경 이력은 `supabase/migrations/`의 SQL 파일로 관리한다. Supabase GitHub 통합의 작업 디렉터리는 저장소 루트(`.`)이며, `main`에 병합된 새 마이그레이션을 운영 프로젝트에 적용하도록 설정할 수 있다. 이 방식에는 별도 GitHub Action이 필요하지 않다. 첫 앱 스키마 SQL은 `supabase/migrations/20261125105644_initial_schema.sql`에 작성되어 있으며, 원격 적용 여부는 별도로 확인해야 한다.
 
 원격 DB는 PostgreSQL 16이고, 현재 고정된 Supabase CLI 3.4.0은 로컬 DB 버전으로 16을 지원하지 않아 로컬 설정은 17이다. 따라서 로컬 테스트에 통과한 SQL도 운영에 적용하기 전에 PostgreSQL 16 호환성을 검토한다.
 

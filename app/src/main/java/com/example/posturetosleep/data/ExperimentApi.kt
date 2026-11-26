@@ -4,6 +4,8 @@ import com.example.posturetosleep.core.ExperimentPhase
 import com.example.posturetosleep.core.GravityVector
 
 /** 전송 DTO에는 집 좌표·실제 GPS 위치·지오펜스 상태를 넣지 않는다. */
+enum class CollectionPhase { MEASURING, INTERVENING }
+
 data class SensorSampleUpload(
     val sampleId: String,
     val participantId: String,
@@ -11,7 +13,7 @@ data class SensorSampleUpload(
     val occurredAt: String,
     val gravity: GravityVector,
     val illuminanceLux: Double?,
-    val collectionPhase: ExperimentPhase,
+    val collectionPhase: CollectionPhase,
     val schemaVersion: Int = 1
 )
 
@@ -29,6 +31,9 @@ data class ExperimentSnapshot(
     val participantId: String,
     val phase: ExperimentPhase,
     val phaseUpdatedAt: String?,
+    val analysisRetryCount: Int,
+    val analysisLastError: String?,
+    val analysisLastAttemptAt: String?,
     val selectedCandidateId: String?
 )
 
