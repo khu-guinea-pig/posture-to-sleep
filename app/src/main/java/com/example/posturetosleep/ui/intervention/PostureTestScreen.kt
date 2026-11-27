@@ -3,8 +3,6 @@ package com.example.posturetosleep.ui.intervention
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.Rect
@@ -49,7 +47,7 @@ class PostureTestScreen(
     header: String? = null,
     /**
      * 화면을 다시 그릴 때마다 계산 결과를 받는 출력 연결 지점.
-     * 나중에 실제 오버레이 창·Shizuku 채도 적용을 여기에 연결한다. 기본값은 아무것도 하지 않는다.
+     * 나중에 실제 오버레이 창([InterventionOverlayView])을 여기에 연결한다. 기본값은 아무것도 하지 않는다.
      */
     private val effectSink: (EffectState) -> Unit = {}
 ) {
@@ -78,8 +76,10 @@ class PostureTestScreen(
     }
 
     private val colorSample = ColorSampleView(context)
+    private val washView = GrayWashView(context)
     private val obscureView = CornerObscureView(context)
-    private val previewPaint = Paint()
+    /** [시험안] 회색 막 색. 버튼으로 바꿔 비교한다. */
+    private var washConfig = GrayWashConfig()
 
     /** [시험값] 터치 통과를 위한 가림 창 alpha 상한: 0.50과 기기 한도 중 작은 값. */
     private val obscureAlphaCap: Float = min(
@@ -98,7 +98,12 @@ class PostureTestScreen(
             val last = lastSensorPushMs
             if (last == null || now - last >= FAKE_SENSOR_INTERVAL_MS) {
                 lastSensorPushMs = now
-                controller.onGravity(currentFakeGravity())
+                // [시험값] 좌우 15°·위아래 30° 판정. 가짜 입력에는 회전 정보가 없어 휴대폰 좌표를 그대로 쓴다.
+                val g = currentFakeGravity()
+                val goal = controller.target
+                controller.onDeviation(
+                    if (g != null && goal != null) PostureDeviation.compute(g, goal)?.equivalentDegrees else null
+                )
             }
             render(now)
             handler.postDelayed(this, RENDER_INTERVAL_MS)
@@ -164,11 +169,18 @@ class PostureTestScreen(
 
             addView(title("5. 결과"))
             addView(resultText)
+            addView(button("회색 막 색 바꾸기 (어두운 ↔ 중간)") {
+                val next = if (washConfig.tone == GrayTone.DARK) GrayTone.MID else GrayTone.DARK
+                washConfig = washConfig.copy(tone = next)
+                statusText.text = "회색 막: ${if (next == GrayTone.DARK) "어두운 회색" else "중간 회색"}"
+            })
             addView(FrameLayout(context).apply {
                 addView(colorSample, FrameLayout.LayoutParams(MATCH, PREVIEW_HEIGHT_PX))
+                addView(washView, FrameLayout.LayoutParams(MATCH, PREVIEW_HEIGHT_PX))
                 addView(obscureView, FrameLayout.LayoutParams(MATCH, PREVIEW_HEIGHT_PX))
             }, LinearLayout.LayoutParams(MATCH, PREVIEW_HEIGHT_PX))
-            addView(text("미리보기 영역에만 채도·가림을 적용합니다. 가림 alpha 상한: " +
+            addView(text("미리보기 영역에만 회색 막·가림을 적용합니다. 회색 막 최대 " +
+                String.format(Locale.US, "%.1f", washConfig.maxAlpha) + ", 가림 alpha 상한: " +
                 String.format(Locale.US, "%.2f", obscureAlphaCap)))
         })
 
@@ -185,7 +197,6 @@ class PostureTestScreen(
     }
 
     init {
-        colorSample.setLayerType(View.LAYER_TYPE_HARDWARE, previewPaint)
         obscureView.alphaCap = obscureAlphaCap
         axisBars[2].progress = AXIS_RANGE_CENTI // 초기값: (0, 0, 9.81) 화면이 위를 향해 누운 자세
         updateAxisLabels()
@@ -270,15 +281,12 @@ class PostureTestScreen(
         resultText.text = buildString {
             appendLine("효과 적용: ${if (state.effectsOn) "예" else "아니오"}")
             appendLine("단계: ${state.stage}")
-            appendLine("각도 차이: ${state.angleDegrees?.let { fmt(it) + "°" } ?: "-"}")
-            appendLine("채도: ${fmt(state.saturation * 100)}%")
+            appendLine("판정값: ${state.angleDegrees?.let { fmt(it) } ?: "-"} (20 = 경계: 좌우 15° 또는 위아래 30°)")
+            appendLine("회색 막 불투명도: ${fmt(GrayWash.alphaFor(state.saturation, washConfig) * 100)}%")
             append("가림 진행률: ${fmt(state.obscureProgress * 100)}%")
         }
 
-        previewPaint.colorFilter = ColorMatrixColorFilter(
-            ColorMatrix().apply { setSaturation(state.saturation.toFloat()) }
-        )
-        colorSample.setLayerPaint(previewPaint)
+        washView.set(washConfig.tone, GrayWash.alphaFor(state.saturation, washConfig).toFloat())
         obscureView.progress = state.obscureProgress.toFloat()
         effectSink(state)
     }

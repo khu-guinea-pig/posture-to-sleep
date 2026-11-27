@@ -1,0 +1,116 @@
+package com.example.posturetosleep.ui.intervention
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.view.RoundedCorner
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+
+/**
+ * 오버레이 창 하나에 그리는 B의 화면 효과 전체: 회색 막 + 네 모서리 가림 + (선택) 주황 테두리.
+ *
+ * 같은 앱의 창이 여러 개 겹치면 터치 통과 판정에서 불투명도가 합산되므로 창은 하나만 쓴다.
+ * 터치 통과 판정은 창의 `LayoutParams.alpha`로만 하므로, 창 alpha를 [windowAlpha](0.8과 기기 한도 중
+ * 작은 값)로 두고 각 층의 픽셀 불투명도를 그 비율로 나눠 원하는 최종 불투명도를 만든다.
+ * - 회색 막: 최종 [GrayWash.alphaFor] (최대 0.8)
+ * - 가림: 최종 최대 [OBSCURE_MAX_ALPHA] (0.5, 기존 시험값)
+ * - 테두리: 픽셀 불투명 → 최종 [windowAlpha]
+ *
+ * 창을 띄우는 코드(WindowManager, 권한)는 Manifest 변경이 필요해 시험 장치 쪽에 둔다.
+ */
+class InterventionOverlayView(context: Context, private val windowAlpha: Float) : FrameLayout(context) {
+    private val wash = GrayWashView(context)
+    private val obscure = CornerObscureView(context)
+    private val border = PostureBorderView(context)
+
+    init {
+        require(windowAlpha > 0f && windowAlpha <= 1f) { "windowAlpha must be in (0, 1]" }
+        val match = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        addView(wash, ViewGroup.LayoutParams(match))
+        addView(obscure, ViewGroup.LayoutParams(match))
+        addView(border, ViewGroup.LayoutParams(match))
+        obscure.alphaCap = (OBSCURE_MAX_ALPHA / windowAlpha).coerceAtMost(1f)
+        border.visibility = View.GONE
+    }
+
+    /** 효과 상태를 반영한다. 무거운 계산은 값이 바뀔 때만 한다. */
+    fun render(state: EffectState, washConfig: GrayWashConfig, showBorder: Boolean) {
+        val on = state.effectsOn
+        val washAlpha = if (on) GrayWash.alphaFor(state.saturation, washConfig) else 0.0
+        wash.set(washConfig.tone, (washAlpha / windowAlpha).toFloat())
+        obscure.progress = if (on) state.obscureProgress.toFloat() else 0f
+        border.visibility = if (on && showBorder) View.VISIBLE else View.GONE
+    }
+
+    /** 아무 효과도 없으면 창을 내려도 된다. */
+    fun isEmpty(state: EffectState, washConfig: GrayWashConfig, showBorder: Boolean): Boolean =
+        !state.effectsOn ||
+            (GrayWash.alphaFor(state.saturation, washConfig) <= 0.0 && state.obscureProgress <= 0.0 && !showBorder)
+
+    companion object {
+        /** [시험값] 가림의 최종 최대 불투명도. */
+        const val OBSCURE_MAX_ALPHA = 0.5f
+        /** [기기 제약] 터치가 통과하는 창 불투명도 상한(대부분 기기 0.8). */
+        const val WINDOW_ALPHA_LIMIT = 0.8f
+    }
+}
+
+/** 화면 전체를 한 가지 회색으로 덮는 층. 불투명도만 바뀐다. */
+class GrayWashView(context: Context) : View(context) {
+    private var color = GrayTone.DARK.argbOpaque
+    private var alpha01 = 0f
+
+    fun set(tone: GrayTone, pixelAlpha: Float) {
+        val a = pixelAlpha.coerceIn(0f, 1f)
+        if (tone.argbOpaque == color && a == alpha01) return
+        color = tone.argbOpaque
+        alpha01 = a
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (alpha01 <= 0f) return
+        val a = (alpha01 * 255 + 0.5f).toInt()
+        canvas.drawColor((a shl 24) or (color and 0x00FFFFFF))
+    }
+}
+
+/**
+ * [시험안] 목표 자세에서 벗어났음을 알리는 테두리(선택 기능, 기본 끔). 그라데이션 없는 2색 얇은 실선.
+ * 바깥은 주황, 안쪽은 진한 갈색이라 회색 막이나 흑백 위에서도 밝은 화면·어두운 화면 모두에서 보인다.
+ * 둥근 화면 모서리를 따라 그린다.
+ */
+class PostureBorderView(context: Context) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val outerPx = 3f * density
+    private val innerPx = 2f * density
+    private val outer = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = outerPx
+        color = ORANGE
+    }
+    private val inner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = innerPx
+        color = DARK
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (width == 0 || height == 0) return
+        val radius = rootWindowInsets
+            ?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat() ?: 0f
+        val o = outerPx / 2f
+        val ro = (radius - o).coerceAtLeast(0f)
+        canvas.drawRoundRect(o, o, width - o, height - o, ro, ro, outer)
+        val i = outerPx + innerPx / 2f
+        val ri = (radius - i).coerceAtLeast(0f)
+        canvas.drawRoundRect(i, i, width - i, height - i, ri, ri, inner)
+    }
+
+    companion object {
+        const val ORANGE = 0xFFFF8C00.toInt()
+        const val DARK = 0xFF4A2500.toInt()
+    }
+}

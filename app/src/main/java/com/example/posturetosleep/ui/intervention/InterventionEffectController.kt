@@ -22,7 +22,8 @@ data class EffectState(
  *
  * 입력은 모두 호출자가 넣는다. 나중에 실제 데이터로 바꿀 때 이 클래스는 그대로 둔다.
  * - 세션 상태: [onSessionChanged] ← A의 `AppState.session`
- * - 현재 자세: [onGravity] ← A의 `AppState.gravity`
+ * - 현재 자세: [onDeviation] ← [BodyFrame]·[PostureDeviation] 판정값 (회전 벡터는 A가 넘겨줘야 함)
+ *   또는 [onGravity] ← A의 `AppState.gravity` (중력만 쓰는 이전 방식, 전체 각도)
  * - 목표 자세: [setTarget] ← 선택한 후보의 `representativeGravity`
  * - 30초 유지 완료: [onHoldCompleted] ← A의 유지 완료 신호 (형태 미확정)
  * - 시각: 모든 `nowMs`는 단조 증가 시계(`SystemClock.elapsedRealtime()`) 값
@@ -89,6 +90,17 @@ class InterventionEffectController(
         if (!isApplying()) return
         val goal = target ?: return
         val angle = current?.let { PostureAngle.degreesBetween(it, goal) } ?: return
+        lastAngle = angle
+        lastSaturation = SaturationCurve.saturationFor(angle, saturationConfig)
+    }
+
+    /**
+     * [PostureDeviation]으로 계산한 판정값(20 = 경계)을 반영한다. [onGravity] 대신 쓴다.
+     * 좌우·위아래 기준과 회전 벡터(몸 기준)를 쓰려면 이 경로를 쓴다. null 처리 규칙은 [onGravity]와 같다.
+     */
+    fun onDeviation(equivalentDegrees: Double?) {
+        if (!isApplying()) return
+        val angle = equivalentDegrees?.takeIf { it.isFinite() } ?: return
         lastAngle = angle
         lastSaturation = SaturationCurve.saturationFor(angle, saturationConfig)
     }
