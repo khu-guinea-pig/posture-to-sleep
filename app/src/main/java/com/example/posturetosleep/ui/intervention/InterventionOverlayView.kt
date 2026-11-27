@@ -44,6 +44,15 @@ class InterventionOverlayView(context: Context, private val windowAlpha: Float) 
         border.visibility = if (on && showBorder) View.VISIBLE else View.GONE
     }
 
+    /**
+     * 단계식 알림([PostureAlertTracker])용. 회색 막 최종 불투명도와 색, 가림 진행률, 테두리를 직접 넣는다.
+     */
+    fun renderRaw(washAlpha: Double, tone: GrayTone, obscureProgress: Double, showBorder: Boolean) {
+        wash.set(tone, (washAlpha / windowAlpha).toFloat())
+        obscure.progress = obscureProgress.toFloat()
+        border.visibility = if (showBorder) View.VISIBLE else View.GONE
+    }
+
     /** 아무 효과도 없으면 창을 내려도 된다. */
     fun isEmpty(state: EffectState, washConfig: GrayWashConfig, showBorder: Boolean): Boolean =
         !state.effectsOn ||
