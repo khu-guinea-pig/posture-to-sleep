@@ -26,6 +26,7 @@ data class EffectState(
  *   또는 [onGravity] ← A의 `AppState.gravity` (중력만 쓰는 이전 방식, 전체 각도)
  * - 목표 자세: [setTarget] ← 선택한 후보의 `representativeGravity`
  * - 30초 유지 완료: [onHoldCompleted] ← A의 유지 완료 신호 (형태 미확정)
+ * - 화면 켜짐·꺼짐: [onScreenOff]/[onScreenOn] ← A의 화면 상태 (AppState에 아직 없음)
  * - 시각: 모든 `nowMs`는 단조 증가 시계(`SystemClock.elapsedRealtime()`) 값
  *
  * 30초 유지 판정과 그 임계값은 A가 맡으므로 이 클래스에는 없다.
@@ -34,7 +35,7 @@ class InterventionEffectController(
     private val saturationConfig: SaturationConfig = SaturationConfig(),
     /**
      * 가림 진행 시간을 따로 주지 않았을 때 쓰는 기본값(시험 화면용).
-     * 실제로는 [onHoldCompleted]에 목표 취침 시각까지 남은 시간([ObscureSchedule.durationMs])을 넘긴다.
+     * 실제로는 [onHoldCompleted]에 날짜가 붙은 목표 취침 시각까지 남은 시간([ObscureSchedule.durationMs])을 넘긴다.
      */
     private val obscureFullDurationMs: Long = DEFAULT_OBSCURE_FULL_DURATION_MS
 ) {
@@ -54,6 +55,8 @@ class InterventionEffectController(
     private var lastAngle: Double? = null
     private var lastSaturation = FULL_SATURATION
     private var obscureStartedAtMs: Long? = null
+    /** 화면이 꺼지기 직전 상태. 다시 켜졌을 때 첫 화면을 이 값으로 복원한다. */
+    private var screenOffSnapshot: EffectState? = null
 
     /**
      * 목표 자세를 바꾼다. 개입 진행 중이면 거부하고 false를 돌려준다.
@@ -77,6 +80,7 @@ class InterventionEffectController(
         session = newSession
         stage = InterventionStage.GUIDING
         obscureStartedAtMs = null
+        screenOffSnapshot = null
         clearPostureReading()
     }
 
@@ -107,13 +111,14 @@ class InterventionEffectController(
 
     /**
      * 테스트용·A 연동용 30초 유지 완료 입력. GUIDING에서만 가림을 시작한다.
-     * @param durationMs 이번 가림이 0%에서 100%가 되는 시간. [B 제안] 유지 완료 시각부터 목표 취침
-     *   시각까지 남은 시간([ObscureSchedule.durationMs])을 넘긴다. 생략하면 생성자 기본값.
+     * @param durationMs 이번 가림이 0%에서 100%가 되는 시간. 유지 완료 시각부터 날짜가 붙은 목표 취침
+     *   시각까지 남은 시간([ObscureSchedule.durationMs])을 넘긴다. 0이면(목표가 이미 지남) 즉시 최대 가림.
+     *   생략하면 생성자 기본값(시험 화면용).
      * @return 이번 호출로 GUIDING → OBSCURING이 일어났으면 true.
      *   (true일 때 `StageChanged`를 누가 보낼지는 A와 미확정)
      */
     fun onHoldCompleted(nowMs: Long, durationMs: Long = obscureFullDurationMs): Boolean {
-        require(durationMs > 0) { "durationMs must be > 0" }
+        require(durationMs >= 0) { "durationMs must be >= 0" }
         if (!isApplying() || stage != InterventionStage.GUIDING) return false
         stage = InterventionStage.OBSCURING
         obscureStartedAtMs = nowMs
@@ -137,7 +142,8 @@ class InterventionEffectController(
         }
         val startedAt = obscureStartedAtMs
         val progress = if (stage == InterventionStage.OBSCURING && startedAt != null) {
-            ((nowMs - startedAt).toDouble() / obscureDurationMs).coerceIn(0.0, 1.0)
+            if (obscureDurationMs == 0L) 1.0
+            else ((nowMs - startedAt).toDouble() / obscureDurationMs).coerceIn(0.0, 1.0)
         } else {
             0.0
         }
@@ -148,6 +154,27 @@ class InterventionEffectController(
             saturation = lastSaturation,
             obscureProgress = progress
         )
+    }
+
+    /**
+     * 화면이 꺼질 때 부른다. 꺼지기 직전 상태를 기억한다.
+     * [문서] ACTIVE 중 30분 연속 꺼지면 A가 CLOSED로 바꾼다(B는 [onSessionChanged]로 해제).
+     * PAUSED 중에는 화면 꺼짐으로 종료하지 않으며, 효과도 꺼져 있으므로 기억할 것이 없다.
+     */
+    fun onScreenOff(nowMs: Long) {
+        screenOffSnapshot = if (isApplying()) stateAt(nowMs) else null
+    }
+
+    /**
+     * 30분 전에 화면이 다시 켜졌을 때 부른다. 같은 세션이므로 새 세션·수락 알림을 만들지 않는다.
+     * @return 첫 화면에 그릴 상태(꺼지기 직전 단계·채도·가림 진행률). 기억한 상태가 없으면 null.
+     *   이후 프레임은 [stateAt]으로 최신 자세와 기존 목표 시각을 다시 반영한다. 목표가 이미 지났고
+     *   2단계였다면 [stateAt]의 진행률이 1이 되어 최대 가림이 적용된다.
+     */
+    fun onScreenOn(nowMs: Long): EffectState? {
+        val snapshot = screenOffSnapshot
+        screenOffSnapshot = null
+        return snapshot?.takeIf { isApplying() }
     }
 
     private fun isApplying(): Boolean = session == SessionState.ACTIVE && target != null

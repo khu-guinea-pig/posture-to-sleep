@@ -1,0 +1,343 @@
+package com.example.posturetosleep.ui.intervention
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import com.example.posturetosleep.core.AppCommand
+import com.example.posturetosleep.core.ExperimentPhase
+import com.example.posturetosleep.core.SessionState
+import com.example.posturetosleep.ui.settings.BedtimeSettings
+import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
+import com.example.posturetosleep.ui.settings.SleepWindow
+import com.example.posturetosleep.ui.settings.SleepWindows
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/**
+ * B 개입 흐름 시험 화면(가짜 입력). A가 아직 없으므로 [FakeCore]가 A 역할(트리거·세션·30분 종료·기록)을
+ * 흉내 낸다. 시각은 가짜 시계(벽시계 + 단조 증가 시계)를 버튼으로 앞당겨 자정 직전·목표 이후를 시험한다.
+ */
+class InterventionFlowScreen(
+    private val context: Context,
+    private val settingsStore: BedtimeSettingsStore,
+    private val onBack: () -> Unit
+) {
+    private val handler = Handler(Looper.getMainLooper())
+    private val clock = FakeClock(ZonedDateTime.of(2026, 11, 30, 23, 35, 0, 0, SleepWindows.ZONE)) // 월요일
+    private val core = FakeCore()
+    private val presenter = InterventionPresenter(
+        controller = InterventionEffectController(),
+        dispatch = { core.handle(it) }
+    )
+
+    private val status = text("").apply { textSize = 15f }
+    private val guidanceBanner = text("").apply {
+        textSize = 17f
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.rgb(46, 64, 87))
+        setPadding(24, 16, 24, 16)
+        visibility = View.GONE
+    }
+    private val confirmCard = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(Color.rgb(236, 240, 246))
+        setPadding(24, 16, 24, 16)
+        visibility = View.GONE
+    }
+    private val confirmQuestion = text("").apply { textSize = 18f }
+    private val confirmNotice = text("")
+    private var shownContent: ConfirmationContent? = null
+    private val log = text("").apply { textSize = 13f }
+    private val logLines = ArrayDeque<String>()
+    private val triggerOk = CheckBox(context).apply { text = "A: 집·조도·침대·사용 5분 조건 충족(가짜)"; isChecked = true }
+    private val phaseIntervening = CheckBox(context).apply { text = "A: 마지막으로 확인한 실험 단계 = INTERVENING"; isChecked = true }
+    private val screenToggle = Button(context)
+    private val angleLabel = text("")
+    private val angleBar = SeekBar(context).apply { max = 600; progress = 50 }
+    private val colorSample = ColorSampleView(context)
+    private val obscureView = CornerObscureView(context)
+    private val previewPaint = Paint()
+    private val offCover = text("화면 꺼짐").apply {
+        setBackgroundColor(Color.BLACK); setTextColor(Color.GRAY); textSize = 20f; visibility = View.GONE
+        gravity = android.view.Gravity.CENTER
+    }
+    private var realtime = false
+
+    val root: View = ScrollView(context).apply {
+        fitsSystemWindows = true
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 32, 32, 48)
+            addView(button("← 뒤로") { stop(); onBack() })
+            addView(title("개입 흐름 시험 (가짜 A 입력)"))
+            addView(status)
+            addView(guidanceBanner)
+
+            addView(title("시각 (가짜 시계, 월 23:35에서 시작)"))
+            addView(row(
+                "+1분" to { clock.advance(60_000) }, "+5분" to { clock.advance(300_000) },
+                "+10분" to { clock.advance(600_000) }, "+30분" to { clock.advance(1_800_000) }
+            ))
+            addView(row(
+                "실시간 켜기/끄기" to { realtime = !realtime; note(if (realtime) "실시간 진행" else "시계 멈춤") },
+                "처음으로(월 23:35)" to { clock.reset(); core.resetDay(); note("시계·상태 초기화") }
+            ))
+
+            addView(title("트리거와 시작 확인 (A가 발행)"))
+            addView(triggerOk)
+            addView(phaseIntervening)
+            addView(confirmCard.apply {
+                addView(confirmQuestion)
+                addView(confirmNotice)
+                addView(row(
+                    InterventionMessages.ACCEPT_LABEL to { respond(true) },
+                    InterventionMessages.DECLINE_LABEL to { respond(false) }
+                ))
+            })
+
+            addView(title("1단계: 자세 (판정값 20 = 경계)"))
+            addView(angleLabel)
+            addView(angleBar)
+            addView(button("A: 30초 유지 완료 신호") {
+                val started = presenter.onHoldCompleted(clock.mono, clock.wall)
+                note(if (started) "2단계 시작" else "무시됨(ACTIVE·1단계가 아니거나 목표 시각 없음)")
+            })
+
+            addView(title("화면·제어"))
+            addView(screenToggle)
+            addView(row(
+                "일시정지" to { presenter.pause() }, "재개" to { presenter.resume() }, "당일 취소" to { presenter.cancelToday() }
+            ))
+            addView(button("다음 날로(상태 IDLE)") { core.resetDay(); note("A: 새 날, IDLE") })
+
+            addView(title("미리보기 (채도·가림)"))
+            addView(FrameLayout(context).apply {
+                addView(colorSample, FrameLayout.LayoutParams(MATCH, PREVIEW_PX))
+                addView(obscureView, FrameLayout.LayoutParams(MATCH, PREVIEW_PX))
+                addView(offCover, FrameLayout.LayoutParams(MATCH, PREVIEW_PX))
+            }, LinearLayout.LayoutParams(MATCH, PREVIEW_PX))
+            addView(title("기록 (A가 남길 이벤트·B 명령)"))
+            addView(log)
+        })
+        addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { handler.post(ticker) }
+            override fun onViewDetachedFromWindow(v: View) { stop() }
+        })
+    }
+
+    init {
+        colorSample.setLayerType(View.LAYER_TYPE_HARDWARE, previewPaint)
+        obscureView.alphaCap = InterventionOverlayView.OBSCURE_MAX_ALPHA
+        screenToggle.isAllCaps = false
+        screenToggle.setOnClickListener { setScreen(!presenter.screenOn) }
+        setScreen(true)
+    }
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (realtime) clock.advance(TICK_MS)
+            tick()
+            handler.postDelayed(this, TICK_MS)
+        }
+    }
+
+    private fun stop() = handler.removeCallbacks(ticker)
+
+    private fun setScreen(on: Boolean) {
+        presenter.onScreen(on, clock.mono)
+        core.onScreen(on)
+        screenToggle.text = if (on) "화면 끄기 (디스플레이 OFF)" else "화면 켜기"
+        note(if (on) "SCREEN_TURNED_ON" else "SCREEN_TURNED_OFF")
+    }
+
+    private fun respond(accepted: Boolean) {
+        val content = shownContent ?: return
+        presenter.respond(content, accepted)
+    }
+
+    private fun tick() {
+        val settings = settingsStore.load()
+        core.evaluate(settings)
+        presenter.onSession(core.session, core.sessionId, core.sessionTarget, clock.mono, clock.wall)
+        val judge = angleBar.progress / 10.0
+        angleLabel.text = "판정값: ${f(judge)} (현재 자세 차이, 가짜)"
+        if (presenter.screenOn) presenter.onDeviation(judge)
+        val frame = presenter.frame(clock.mono)
+        frame.guidance?.let {
+            guidanceBanner.text = it
+            guidanceBanner.visibility = View.VISIBLE
+            note("안내 표시: $it")
+        }
+        if (frame.restoredAfterScreenOn) note("화면 켜짐: 꺼지기 직전 상태로 첫 화면 복원 " +
+            "(단계 ${frame.effect.stage}, 채도 ${pct(frame.effect.saturation)}, 가림 ${pct(frame.effect.obscureProgress)})")
+        render(settings, frame)
+    }
+
+    private fun render(settings: BedtimeSettings, frame: InterventionFrame) {
+        val e = frame.effect
+        val window = SleepWindows.current(settings, clock.wall)
+        confirmCard.visibility = if (core.session == SessionState.CONFIRMATION) View.VISIBLE else View.GONE
+        shownContent = core.confirmation
+        shownContent?.let { c ->
+            confirmQuestion.text = c.question
+            confirmNotice.text = c.notice ?: ""
+            confirmNotice.visibility = if (c.notice != null) View.VISIBLE else View.GONE
+        }
+        if (core.session != SessionState.ACTIVE) guidanceBanner.visibility = View.GONE
+        status.text = buildString {
+            appendLine("지금(KST): ${clock.wall.format(DT)}   화면: ${if (presenter.screenOn) "켜짐" else "꺼짐"}")
+            appendLine(if (!settings.isComplete) "취침·기상 시각이 설정되지 않았습니다(설정 화면에서 입력)."
+            else window?.let { "현재 취침 구간: 목표 ${it.target.format(DT)} · 판단 시작 ${it.triggerStart.format(DT)} · 기상 ${it.wake.format(DT)}" }
+                ?: "취침 구간 밖(트리거 평가 안 함)")
+            appendLine("세션: ${core.session}${core.sessionId?.let { " ($it)" } ?: ""}" +
+                (core.retryAt?.let { "   재평가 가능: ${it.format(DT)} (A)" } ?: ""))
+            appendLine("이번 세션 목표: ${presenter.sessionTarget?.format(DT) ?: "-"}")
+            appendLine("단계: ${e.stage}   채도: ${pct(e.saturation)}   가림: ${pct(e.obscureProgress)}")
+            append("화면 꺼짐 누적(A, ACTIVE 중): ${core.screenOffMinutes(clock.mono)?.let { "${f(it)}분 / 30분" } ?: "-"}")
+        }
+        previewPaint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(e.saturation.toFloat()) })
+        colorSample.setLayerPaint(previewPaint)
+        obscureView.progress = e.obscureProgress.toFloat()
+        offCover.visibility = if (presenter.screenOn) View.GONE else View.VISIBLE
+    }
+
+    private fun note(line: String) {
+        logLines.addFirst("${clock.wall.format(HM)}  $line")
+        while (logLines.size > 40) logLines.removeLast()
+        log.text = logLines.joinToString("\n")
+    }
+
+    /**
+     * A 역할 흉내(시험 전용). 실제 A 구현의 규칙을 요약해 B 흐름을 확인하는 용도다.
+     * - 트리거: 단계 INTERVENING + 조건 충족 + 취침 구간 안 + 거절 후 10분 경과 → CONFIRMATION
+     * - 수락: 새 세션 ID, ACTIVE, 이번 구간의 목표 시각을 세션 목표로
+     * - 거절: 세션 없이 IDLE, 10분 뒤 다시 평가(A 담당; B는 타이머를 만들지 않음)
+     * - ACTIVE 중 화면이 30분 연속 꺼지면 CLOSED (일시정지 중에는 멈춤, 재개 시 0부터)
+     */
+    private inner class FakeCore {
+        var session = SessionState.IDLE
+        var sessionId: String? = null
+        var sessionTarget: ZonedDateTime? = null
+        var confirmation: ConfirmationContent? = null
+        var retryAt: ZonedDateTime? = null
+        private var window: SleepWindow? = null
+        private var screenOn = true
+        private var offSinceMono: Long? = null
+        private var counter = 0
+
+        fun evaluate(settings: BedtimeSettings) {
+            val now = clock.wall
+            if (session == SessionState.IDLE && phaseIntervening.isChecked && triggerOk.isChecked) {
+                val w = SleepWindows.current(settings, now)
+                val retry = retryAt
+                if (w != null && (retry == null || !now.isBefore(retry))) {
+                    window = w
+                    confirmation = ConfirmationContent.build(w, now)
+                    session = SessionState.CONFIRMATION
+                    note("A: CONFIRMATION_SHOWN" + (confirmation?.notice?.let { " · 본문: $it" } ?: ""))
+                }
+            }
+            val since = offSinceMono
+            if (session == SessionState.ACTIVE && since != null && clock.mono - since >= SCREEN_OFF_CLOSE_MS) {
+                session = SessionState.CLOSED
+                note("A: SESSION_ENDED(SCREEN_OFF_30_MIN) → CLOSED")
+            }
+        }
+
+        fun onScreen(on: Boolean) {
+            screenOn = on
+            offSinceMono = if (!on && session == SessionState.ACTIVE) clock.mono else null
+        }
+
+        fun screenOffMinutes(nowMono: Long): Double? = offSinceMono?.let { (nowMono - it) / 60_000.0 }
+
+        fun handle(command: AppCommand) {
+            note("B → A: ${command.javaClass.simpleName}" + if (command is AppCommand.StageChanged) "(${command.from} → ${command.to})" else "")
+            when (command) {
+                AppCommand.AcceptIntervention -> if (session == SessionState.CONFIRMATION) {
+                    sessionId = "s${++counter}"
+                    sessionTarget = window?.target
+                    session = SessionState.ACTIVE
+                    retryAt = null
+                    note("A: SESSION_STARTED, CONFIRMATION_RESPONDED(ACCEPT), INTERVENTION_STARTED → ACTIVE")
+                }
+                AppCommand.DeclineIntervention -> if (session == SessionState.CONFIRMATION) {
+                    session = SessionState.IDLE
+                    retryAt = clock.wall.plusMinutes(10)
+                    note("A: CONFIRMATION_RESPONDED(DECLINE), 세션 없음, 10분 뒤 재평가")
+                }
+                AppCommand.Pause -> if (session == SessionState.ACTIVE) {
+                    session = SessionState.PAUSED
+                    offSinceMono = null
+                    note("A: INTERVENTION_PAUSED (수집·효과·30초/30분 판정 중단)")
+                }
+                AppCommand.Resume -> if (session == SessionState.PAUSED) {
+                    session = SessionState.ACTIVE
+                    offSinceMono = if (!screenOn) clock.mono else null
+                    note("A: INTERVENTION_RESUMED (같은 세션, 타이머·가림 0부터)")
+                }
+                AppCommand.CancelToday -> if (session == SessionState.ACTIVE || session == SessionState.PAUSED) {
+                    session = SessionState.CANCELLED_TODAY
+                    note("A: INTERVENTION_CANCELLED_TODAY, SESSION_ENDED(CANCELLED_TODAY)")
+                }
+                AppCommand.TargetPostureHeld -> note("A: TARGET_POSTURE_HELD(held_duration_ms=30000)")
+                is AppCommand.StageChanged -> note("A: INTERVENTION_STAGE_CHANGED(${command.from} → ${command.to})")
+                is AppCommand.CandidateSelected -> Unit
+            }
+        }
+
+        fun resetDay() {
+            session = SessionState.IDLE
+            sessionId = null
+            sessionTarget = null
+            confirmation = null
+            retryAt = null
+            offSinceMono = null
+        }
+    }
+
+    /** 가짜 시계: 벽시계(KST)와 단조 증가 시계를 함께 앞당긴다. */
+    private class FakeClock(private val start: ZonedDateTime) {
+        var mono = 0L
+            private set
+        val wall: ZonedDateTime get() = start.plusNanos(mono * 1_000_000)
+        fun advance(ms: Long) { mono += ms }
+        fun reset() { mono = 0L }
+    }
+
+    private fun row(vararg items: Pair<String, () -> Unit>) = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        for ((label, action) in items) addView(button(label, action), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+    }
+
+    private fun title(value: String) = TextView(context).apply { text = value; textSize = 18f; setPadding(0, 28, 0, 8) }
+    private fun text(value: String) = TextView(context).apply { text = value; textSize = 15f; setPadding(0, 8, 0, 8) }
+    private fun button(label: String, onClick: () -> Unit) = Button(context).apply {
+        text = label; isAllCaps = false; setOnClickListener { onClick() }
+    }
+    private fun f(v: Double) = String.format(Locale.US, "%.1f", v)
+    private fun pct(v: Double) = String.format(Locale.US, "%.0f%%", v * 100)
+
+    private companion object {
+        const val MATCH = LinearLayout.LayoutParams.MATCH_PARENT
+        const val PREVIEW_PX = 360
+        const val TICK_MS = 200L
+        /** [문서] ACTIVE 중 화면 30분 연속 꺼짐 → CLOSED (A 담당, 여기서는 흉내). */
+        const val SCREEN_OFF_CLOSE_MS = 30 * 60_000L
+        val DT: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d(E) HH:mm:ss", Locale.KOREAN)
+        val HM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.KOREAN)
+    }
+}

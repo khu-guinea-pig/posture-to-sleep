@@ -2,6 +2,8 @@ package com.example.posturetosleep.ui.intervention
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Color
 import android.graphics.Bitmap
 import android.graphics.Paint
@@ -76,10 +78,8 @@ class PostureTestScreen(
     }
 
     private val colorSample = ColorSampleView(context)
-    private val washView = GrayWashView(context)
     private val obscureView = CornerObscureView(context)
-    /** [시험안] 회색 막 색. 버튼으로 바꿔 비교한다. */
-    private var washConfig = GrayWashConfig()
+    private val previewPaint = Paint()
 
     /** [시험값] 터치 통과를 위한 가림 창 alpha 상한: 0.50과 기기 한도 중 작은 값. */
     private val obscureAlphaCap: Float = min(
@@ -169,18 +169,11 @@ class PostureTestScreen(
 
             addView(title("5. 결과"))
             addView(resultText)
-            addView(button("회색 막 색 바꾸기 (어두운 ↔ 중간)") {
-                val next = if (washConfig.tone == GrayTone.DARK) GrayTone.MID else GrayTone.DARK
-                washConfig = washConfig.copy(tone = next)
-                statusText.text = "회색 막: ${if (next == GrayTone.DARK) "어두운 회색" else "중간 회색"}"
-            })
             addView(FrameLayout(context).apply {
                 addView(colorSample, FrameLayout.LayoutParams(MATCH, PREVIEW_HEIGHT_PX))
-                addView(washView, FrameLayout.LayoutParams(MATCH, PREVIEW_HEIGHT_PX))
                 addView(obscureView, FrameLayout.LayoutParams(MATCH, PREVIEW_HEIGHT_PX))
             }, LinearLayout.LayoutParams(MATCH, PREVIEW_HEIGHT_PX))
-            addView(text("미리보기 영역에만 회색 막·가림을 적용합니다. 회색 막 최대 " +
-                String.format(Locale.US, "%.1f", washConfig.maxAlpha) + ", 가림 alpha 상한: " +
+            addView(text("미리보기 영역에만 채도(SaturationCurve)·가림을 적용합니다. 가림 alpha 상한: " +
                 String.format(Locale.US, "%.2f", obscureAlphaCap)))
         })
 
@@ -197,6 +190,7 @@ class PostureTestScreen(
     }
 
     init {
+        colorSample.setLayerType(View.LAYER_TYPE_HARDWARE, previewPaint)
         obscureView.alphaCap = obscureAlphaCap
         axisBars[2].progress = AXIS_RANGE_CENTI // 초기값: (0, 0, 9.81) 화면이 위를 향해 누운 자세
         updateAxisLabels()
@@ -282,11 +276,14 @@ class PostureTestScreen(
             appendLine("효과 적용: ${if (state.effectsOn) "예" else "아니오"}")
             appendLine("단계: ${state.stage}")
             appendLine("판정값: ${state.angleDegrees?.let { fmt(it) } ?: "-"} (20 = 경계: 좌우 15° 또는 위아래 30°)")
-            appendLine("회색 막 불투명도: ${fmt(GrayWash.alphaFor(state.saturation, washConfig) * 100)}%")
+            appendLine("채도: ${fmt(state.saturation * 100)}%")
             append("가림 진행률: ${fmt(state.obscureProgress * 100)}%")
         }
 
-        washView.set(washConfig.tone, GrayWash.alphaFor(state.saturation, washConfig).toFloat())
+        previewPaint.colorFilter = ColorMatrixColorFilter(
+            ColorMatrix().apply { setSaturation(state.saturation.toFloat()) }
+        )
+        colorSample.setLayerPaint(previewPaint)
         obscureView.progress = state.obscureProgress.toFloat()
         effectSink(state)
     }
