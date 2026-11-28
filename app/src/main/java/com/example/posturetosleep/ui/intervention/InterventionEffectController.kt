@@ -139,6 +139,16 @@ class InterventionEffectController(
     }
 
     /**
+     * [시험안] 자동 보류(일어나 앉음) 동안 멈춘 시간만큼 가림 시작 시각을 뒤로 민다.
+     * 보류가 끝나면 보류 직전 진행률에서 이어 간다. (정식 일시정지는 재개 때 0부터 — 문서 규칙. 이 함수와 무관)
+     * 자동 보류 판정(UprightHold)은 아직 이식하지 않았으며 도입 여부는 A·팀과 정한다. 지금은 부르는 곳이 없다.
+     */
+    fun shiftObscureClock(deltaMs: Long) {
+        if (deltaMs <= 0) return
+        obscureStartedAtMs = obscureStartedAtMs?.plus(deltaMs)
+    }
+
+    /**
      * 가림 진행률 = 가려진 면적 비율. 시작 시각부터 [obscureDurationMs]에 걸쳐 선형으로 0 → 1.
      * [시험안] 가림이 시작된 뒤에는 자세 이탈·복귀와 관계없이 진행률이 계속 증가한다.
      */

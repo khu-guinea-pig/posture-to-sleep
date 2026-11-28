@@ -87,8 +87,9 @@ class GrayWashView(context: Context) : View(context) {
 }
 
 /**
- * [시험안] 목표 자세에서 벗어났음을 알리는 테두리(선택 기능, 기본 끔). 그라데이션 없는 2색 얇은 실선.
- * 바깥은 주황, 안쪽은 진한 갈색이라 회색 막이나 흑백 위에서도 밝은 화면·어두운 화면 모두에서 보인다.
+ * [시험안] 목표 자세에서 벗어났음을 알리는 테두리(경고 단계, 15~20°). 그라데이션 없는 2색 얇은 실선.
+ * 11-28 사용자 피드백(주황이 튐)으로 차분한 밤 계열로 바꿨다: 바깥은 연한 남보라(periwinkle), 안쪽은 짙은 남색.
+ * 흑백 단계에서는 밝은 회색·어두운 회색이 되어 밝은 화면·어두운 화면 모두에서 보인다.
  * 둥근 화면 모서리를 따라 그린다.
  */
 class PostureBorderView(context: Context) : View(context) {
@@ -119,7 +120,9 @@ class PostureBorderView(context: Context) : View(context) {
     }
 
     companion object {
-        const val ORANGE = 0xFFFF8C00.toInt()
-        const val DARK = 0xFF4A2500.toInt()
+        /** 바깥선: 연한 남보라(#A5B4EC). 이름은 호출 코드 호환을 위해 그대로 둔다. */
+        const val ORANGE = 0xFFA5B4EC.toInt()
+        /** 안쪽선: 짙은 남색(#3B4478). */
+        const val DARK = 0xFF3B4478.toInt()
     }
 }

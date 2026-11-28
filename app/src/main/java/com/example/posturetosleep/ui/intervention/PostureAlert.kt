@@ -26,12 +26,18 @@ data class AlertConfig(
     val grayscaleRelease: Double = 0.9,
     val onDelayMs: Long = 500L,
     /** [선택] 경고 구간(15~20°)에 덮는 중간 회색 막의 최대 불투명도. 흑백 경계에 가까울수록 진해진다. */
-    val midWashMaxAlpha: Double = 0.5
+    val midWashMaxAlpha: Double = 0.5,
+    /**
+     * [시험값, 11-29] 한 단계에 올라가면 최소 이 시간은 유지한다. 자세를 바꾸는 도중 잠깐 경계를 넘었다 돌아와
+     * 흑백이 1초도 안 돼 켜졌다 꺼지는 깜빡임을 막는다(기기 시험 로그 11-29 01:27:50, 01:28:05).
+     */
+    val minHoldMs: Long = 1_000L
 ) {
     init {
         require(warningRatio > 0 && grayscaleRatio > warningRatio) { "grayscaleRatio must be > warningRatio" }
         require(warningRelease in 0.0..1.0 && grayscaleRelease in 0.0..1.0) { "release must be in 0..1" }
         require(onDelayMs >= 0) { "onDelayMs must be >= 0" }
+        require(minHoldMs >= 0) { "minHoldMs must be >= 0" }
         require(midWashMaxAlpha in 0.0..1.0) { "midWashMaxAlpha must be in 0..1" }
     }
 }
@@ -42,6 +48,8 @@ class PostureAlertTracker(val config: AlertConfig = AlertConfig()) {
         private set
     private var pending: AlertLevel? = null
     private var pendingSinceMs = 0L
+    /** 지금 단계로 올라간 시각(최소 유지 시간 계산용). */
+    private var levelSinceMs = 0L
 
     /**
      * @param ratio [PostureDeviation.Result.ratio]. null이면 단계를 바꾸지 않는다.
@@ -59,11 +67,16 @@ class PostureAlertTracker(val config: AlertConfig = AlertConfig()) {
                 }
                 if (nowMs - pendingSinceMs >= config.onDelayMs) {
                     level = raw
+                    levelSinceMs = nowMs
                     pending = null
                 }
             }
             raw < level -> {
-                level = raw
+                // 올라간 지 [AlertConfig.minHoldMs]가 지나기 전에는 내려가지 않는다(깜빡임 방지).
+                if (nowMs - levelSinceMs >= config.minHoldMs) {
+                    level = raw
+                    levelSinceMs = nowMs
+                }
                 pending = null
             }
             else -> pending = null

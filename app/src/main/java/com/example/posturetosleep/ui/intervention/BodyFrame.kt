@@ -63,6 +63,39 @@ object BodyFrame {
         horizontalUnit(deviceToWorld(r, contentUp(rotation)))
             ?: horizontalUnit(deviceToWorld(r, contentRight(rotation)))
 
+    /**
+     * [시험안, 11-29] 머리 방향 = 목표 저장 순간의 "내용 위쪽" 방향을 그대로(3D, 단위 벡터).
+     *
+     * [headAxis]는 수평으로 눌러 쓰므로 완전히 누운 자세만 가정한다. 베개를 높게 베고 휴대폰을 세워 보면
+     * 내용 위쪽이 거의 하늘을 향해 수평 성분이 사라지고, 내용 오른쪽으로 대신해 머리 방향이 90° 틀어졌다.
+     * 3D 그대로 쓰면 저장 순간 [virtualGravity]가 실제 중력(내용 기준)과 정확히 같고, 그 뒤 화면 안 회전(가로 보기)이나
+     * 몸 구름도 지금처럼 처리된다. (기기 시험 앱에서 검증 후 이식)
+     */
+    fun headAxis3D(r: DoubleArray, rotation: Int): DoubleArray? {
+        val v = deviceToWorld(r, contentUp(rotation))
+        val len = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+        return if (len < 1e-6) null else doubleArrayOf(v[0] / len, v[1] / len, v[2] / len)
+    }
+
+    /**
+     * [시험안, 11-29] 목표가 "휴대폰을 세워 본" 자세(내용 위쪽이 [STEEP_TARGET_DEGREES] 이상 들림, 높은 베개·고개 든 자세)면
+     * 몸 기준 가상 중력 대신 화면 회전만 보정한 중력으로 판정한다.
+     *
+     * 이유(실험 로그 11-29 01:21): 휴대폰을 거의 세워 보면 몸을 옆으로 굴리는 움직임이 휴대폰을 시선 축(화면 법선)으로
+     * 돌리는 것과 같아져서, 가상 중력의 "손에서 돌림 무시" 처리가 몸 구름까지 지워 버렸다(원시 중력은 60° 바뀌었는데
+     * 판정에는 약 20°만 남음). 대신 이 자세에서 자동 회전을 끈 채 휴대폰만 가로로 돌리면 자세 변화로 보일 수 있다
+     * (화면이 실제로 돌아가는 경우는 화면 회전 보정으로 문제없음).
+     * 판정을 부르는 쪽(A의 30초 판정 포함)이 이 값을 보고 어떤 중력을 넣을지 고른다.
+     */
+    fun preferContentFrame(targetContent: GravityVector): Boolean {
+        val n = sqrt(targetContent.x * targetContent.x + targetContent.y * targetContent.y + targetContent.z * targetContent.z)
+        if (!n.isFinite() || n < 1e-6) return false
+        return Math.toDegrees(kotlin.math.asin((targetContent.y / n).coerceIn(-1.0, 1.0))) >= STEEP_TARGET_DEGREES
+    }
+
+    /** [시험값] 이 각도 이상 세운 휴대폰을 목표로 하면 화면 회전만 보정한 중력으로 판정한다. */
+    const val STEEP_TARGET_DEGREES = 50.0
+
     /** 화면 법선(world). */
     fun screenNormal(r: DoubleArray) = doubleArrayOf(r[2], r[5], r[8])
 

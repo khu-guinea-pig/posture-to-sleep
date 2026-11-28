@@ -1,9 +1,10 @@
 package com.example.posturetosleep.ui.intervention
 
 import com.example.posturetosleep.core.GravityVector
+import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
@@ -61,8 +62,12 @@ object PostureDeviation {
     /**
      * - 위아래(pitch) = 내용 위쪽이 들린 정도 = atan2(y, √(x²+z²))
      * - 좌우(roll) = 머리–발 축(내용 y축)을 중심으로 구른 정도 = atan2(x, z)
-     * - 비율 = √( (cos(평균 pitch)·Δroll / 좌우 기준)² + (Δpitch / 위아래 기준)² )
-     *   cos 항은 휴대폰을 거의 세웠을 때 불안정한 좌우 각도의 영향을 줄인다.
+     * - 비율 = √( (옆 기울기 / 좌우 기준)² + (Δpitch / 위아래 기준)² )
+     *   옆 기울기 = √(전체 회전² − Δpitch²), 전체 회전 = 두 중력 벡터 사이 각도.
+     *   [11-29] 예전에는 cos(평균 pitch)·Δroll을 썼다. 작은 각도에서는 같은 값이지만, 높은 베개를 베고 휴대폰을
+     *   75° 가까이 세운 자세에서는 좌우를 약 1/4로 줄여 몸을 90° 돌려도 흑백이 거의 안 켜졌다(실험 로그 01:21).
+     *   전체 회전은 휴대폰이 수직이어도 안정적이라 잡음이 커지지 않는다. 휴대폰이 눕혀진 자세에서는 예전과 거의 같다.
+     * - [Result.rollDiffDegrees]는 표시용으로 예전과 같은 Δroll(고개 든 표현 적용 후)을 그대로 준다.
      * 쓸 수 없는 값(0 벡터, NaN, 무한대)이면 null.
      */
     fun compute(
@@ -71,13 +76,16 @@ object PostureDeviation {
         thresholds: PostureThresholds = PostureThresholds()
     ): Result? {
         if (!usable(current) || !usable(target)) return null
-        val p1 = atan2(current.y, hypot(current.x, current.z))
-        val p0 = atan2(target.y, hypot(target.x, target.z))
-        var dr = atan2(current.x, current.z) - atan2(target.x, target.z)
+        val (r1, p1) = rollPitch(current)
+        val (r0, p0) = rollPitch(target)
+        var dr = r1 - r0
         while (dr > Math.PI) dr -= 2 * Math.PI
         while (dr < -Math.PI) dr += 2 * Math.PI
         val dp = p1 - p0
-        val rollPart = Math.toDegrees(cos((p1 + p0) / 2) * dr) / thresholds.rollDegrees
+        // 전체 회전 중 위아래로 설명되지 않는 부분 = 옆 기울기(좌우)
+        val total = angleBetween(current, target)
+        val side = sqrt(max(0.0, total * total - dp * dp))
+        val rollPart = Math.toDegrees(side) / thresholds.rollDegrees
         val pitchPart = Math.toDegrees(dp) / thresholds.pitchDegrees
         return Result(
             rollDiffDegrees = Math.toDegrees(dr),
@@ -85,6 +93,40 @@ object PostureDeviation {
             ratio = sqrt(rollPart * rollPart + pitchPart * pitchPart)
         )
     }
+
+    /**
+     * (좌우 = atan2(x, z), 위아래 = atan2(y, √(x²+z²))) 라디안.
+     * [11-29] 화면이 위를 보는 값(바로 누운 기준에서 좌우가 120° 넘게 돈 값)은 엎드림이 아니라 "고개를 든 자세"로 본다:
+     * 같은 중력의 다른 표현(좌우 + 180°, 위아래 = 180° − 위아래)으로 바꾼다. 그래서 바로 누움과 고개 든 자세의 차이가
+     * "좌우 180°"가 아니라 위아래 차이로 나온다(기기 시험 앱의 3D 안내와 같은 규칙).
+     * 바로·옆으로 누운 값(화면이 아래·옆)은 예전과 똑같다.
+     */
+    private fun rollPitch(g: GravityVector): Pair<Double, Double> {
+        val pitch = atan2(g.y, hypot(g.x, g.z))
+        val roll = atan2(g.x, g.z) // 바로 누움 = ±180°
+        val fromSupine = wrap(roll - Math.PI) // 바로 누움 = 0
+        return if (abs(fromSupine) > Math.toRadians(FACE_DOWN_LIMIT_DEGREES)) {
+            wrap(roll + Math.PI) to (Math.PI - pitch)
+        } else roll to pitch
+    }
+
+    /** 두 벡터 사이 각도(라디안). 1 근처에서도 정확하도록 atan2(|a×b|, a·b). */
+    private fun angleBetween(a: GravityVector, b: GravityVector): Double {
+        val cx = a.y * b.z - a.z * b.y
+        val cy = a.z * b.x - a.x * b.z
+        val cz = a.x * b.y - a.y * b.x
+        return atan2(sqrt(cx * cx + cy * cy + cz * cz), a.x * b.x + a.y * b.y + a.z * b.z)
+    }
+
+    private fun wrap(a: Double): Double {
+        var x = a
+        while (x > Math.PI) x -= 2 * Math.PI
+        while (x < -Math.PI) x += 2 * Math.PI
+        return x
+    }
+
+    /** 바로 누운 기준 좌우가 이보다 크면(화면이 위) 고개를 든 자세로 본다. */
+    private const val FACE_DOWN_LIMIT_DEGREES = 120.0
 
     private fun usable(g: GravityVector) =
         g.x.isFinite() && g.y.isFinite() && g.z.isFinite() && (g.x != 0.0 || g.y != 0.0 || g.z != 0.0)
