@@ -50,11 +50,12 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 
 - 별도 세션 테이블은 두지 않고 이벤트의 세션 ID로 구간을 복원한다. 사건별 의미는 5절을 따른다.
 - 분석 시도 번호는 최초 0, 재시도 1·2다. 실패 원인과 시도 횟수를 서버에서 확인할 수 있어야 한다. 성공 시 참여자 행의 재시도 횟수는 0으로 초기화하지만 시도 이력은 남긴다.
+- 분석 이력의 기준은 `analysis_attempts`다. 참여자 행의 분석 컬럼은 앱 조회용 요약이며 워커 RPC가 시도 이력과 같은 트랜잭션에서 갱신한다. 단계 변경·분석 실패는 이벤트로 기록하지 않는다.
 
 ## 4. 분석 적재 경계
 
 - `MEASUREMENT_UPLOAD_COMPLETED`는 5일 측정 기간의 모든 선행 샘플 업로드가 확인된 뒤 전송한다. 분석 워커는 이 사건이 확인된 참여자를 처리한다.
-- 후보를 하나 이상 얻은 경우에만 워커 전용 `complete_analysis`로 후보 저장과 `INTERVENING` 전환을 한 트랜잭션에서 완료한다. 성공 후 자동 재분석이나 후보 교체는 하지 않는다. 실패·재시도의 상태 전이는 [시스템 구조와 상태 전이](architecture.md#51-실험-단계-supabase-저장-analysisworker-변경)를 따른다.
+- 워커는 분석 전에 `start_analysis`로 시도를 기록하고 `ANALYZING`으로 전환한다. 후보를 하나 이상 얻은 경우에만 `complete_analysis`로 후보 저장과 `INTERVENING` 전환을 한 트랜잭션에서 완료하고, 실패·후보 0개는 `fail_analysis`로 시도 마감과 `FAILED` 전환을 함께 처리한다. 성공 후 자동 재분석이나 후보 교체는 하지 않는다. 실패·재시도의 상태 전이는 [시스템 구조와 상태 전이](architecture.md#51-실험-단계-supabase-저장-analysisworker-변경)를 따른다.
 
 ## 5. 이벤트 카탈로그
 
@@ -80,8 +81,6 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 | SCREEN\_TURNED\_OFF | 스마트폰 화면이 꺼질 때 | `{}` | 변경 시각은`occurred_at` |
 | TIMING\_INTERRUPTED | 재부팅으로 지속 시간 판정 초기화 | `reason`: `DEVICE_REBOOT`; `interrupted_timer_type`: `POSTURE_HOLD` / `SCREEN_OFF` | 중단 시각은`occurred_at` |
 | UPLOAD\_FAILED | 전송 실패 | `error_code`: 문자열; `retry_count`: 0 이상 정수 | 위치 정보·자유 입력은 기록하지 않음 |
-| EXPERIMENT\_PHASE\_CHANGED | 워커가 단계 변경 | `from_phase`, `to_phase`: SQL의 `experiment_phase` 값 | 세션과 무관하므로`session_id = NULL` |
-| ANALYSIS\_FAILED | 워커 분석 실패 | `error_code`: 문자열; `retry_number`: 0~2 정수 | 세션과 무관하므로`session_id = NULL` |
 
 - 서버 이벤트에는 위치 판정값이나 지오펜스 출입 시각을 기록하지 않는다. 샘플과 이벤트 `payload`에 불필요한 디버그 메시지나 사용자 자유 입력을 포함하지 않는다.
 
@@ -91,7 +90,7 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 2. 전송 대상 레코드는 요청당 최대 100개씩 적재한다. 측정 기간에 하루 최소 한 번 업로드를 시도하고, 연결 복구 시 미전송 기록을 다시 보낸다. 고정 시각은 정하지 않는다.
 3. 실패한 레코드는 원래 UUID로 재시도하며 성공 확인 전 삭제하지 않는다. 서버의 UUID 고유성 제약으로 중복 적재를 막는다.
 4. 같은 UUID·같은 내용은 멱등한 성공으로, 같은 UUID·다른 내용은 충돌로 처리한다. `received_at`은 최초 적재 값으로 유지한다.
-5. 업로드 실패 원인·횟수와 재시도 결과를 기록한다. 샘플·이벤트 적재에는 테이블 insert를 사용하며 기존 행을 덮어쓰는 upsert는 사용하지 않는다.
+5. 업로드 실패 원인·횟수와 재시도 결과를 기록한다. 샘플·이벤트 적재는 기존 행을 건너뛰는 insert(`ON CONFLICT DO NOTHING`)만 사용하며, 기존 행을 덮어쓰는 upsert는 사용하지 않는다.
 
 Android 로컬 저장에는 Room을, 기본 서버 적재 경로에는 Supabase PostgreSQL 테이블을 사용한다. 별도 Storage 파일 파이프라인이나 메시지 큐는 두지 않는다.
 
@@ -119,18 +118,63 @@ Android 로컬 저장에는 Room을, 기본 서버 적재 경로에는 Supabase 
 | --- | --- |
 | `registerParticipant` / `startMeasurement` | `POST /participants` / `POST /rpc/start_measurement` |
 | `insertSamples` / `insertEvents` | `POST /sensor_samples` / `POST /intervention_events` |
-| `findSample` / `findEvent` | `GET /sensor_samples` / `GET /intervention_events` |
+| `findSamples` / `findEvents` | `GET /sensor_samples?sample_id=in.(…)` / `GET /intervention_events?event_id=in.(…)` |
 | `getExperiment` / `getCandidates` | `GET /participants` / `GET /posture_candidates` |
 | `selectCandidate` | `POST /rpc/select_posture_candidate` |
 
-워커 전용 `complete_analysis`는 `POST /rpc/complete_analysis`로 호출하며 Android의 `ExperimentApi`에는 포함하지 않는다.
+워커 전용 `start_analysis`·`complete_analysis`·`fail_analysis`는 `POST /rpc/<함수명>`으로 호출하며 Android의 `ExperimentApi`에는 포함하지 않는다.
 
 1. 필수 시각·로컬 집 위치 설정 뒤 참여자를 등록한다. 중복 ID 오류(`409`/`23505`)에는 다른 ID를 입력하도록 안내한다. 성공 후 `start_measurement`를 호출하고 반환된 서버 시작 시각을 저장한다. 재호출해도 시각은 바뀌지 않는다.
 2. 샘플은 `sensor_samples`에, 이벤트는 `intervention_events`에 insert한다. `SensorSampleUpload.gravity`의 세 값을 DB의 `gravity_x/y/z`에 펼쳐 보내고 서버가 부여하는 `received_at`은 보내지 않는다. 서버에서 확인된 UUID만 로컬 전송 완료로 표시한다.
-3. 동일 UUID 오류(`409`/`23505`)가 나면 해당 서버 행을 조회해 `received_at`을 제외한 전송 필드를 비교한다. 같으면 완료 처리하고 다르면 충돌로 기록해 원본을 보존한다. 같은 배치의 나머지는 성공이 확인될 때까지 대기시킨 뒤 재전송한다. 네트워크·서버 오류에도 원래 UUID를 유지한다.
+3. 적재 요청은 `Prefer: resolution=ignore-duplicates, return=representation`으로 보낸다. 서버에 이미 있는 UUID는 오류 없이 건너뛰고, 응답에는 새로 적재된 행만 돌아온다. 응답에 없는 UUID만 `findSamples`/`findEvents`로 한 번에 조회해 `received_at`을 제외한 전송 필드를 비교한다. 같으면 완료 처리하고 다르면 충돌로 기록해 원본을 보존한다. `occurred_at`은 서버가 UTC로 바꿔 돌려주므로 시각 값으로, `payload`는 JSON 객체로 비교한다. 4xx·5xx·네트워크 오류는 배치 전체가 적재되지 않은 것이므로 원래 UUID로 다시 보낸다. 요청·응답 예시는 7.3절에 있다.
 4. 단계 조회 성공 시 로컬 캐시를 갱신한다. 실패·오프라인에는 캐시가 `INTERVENING`일 때만 개입한다. 후보 선택은 `select_posture_candidate`가 참여자 소유를 검증하며, 성공 응답 뒤에만 앱 선택 상태를 바꾼다.
 
 API 경로·오류 코드의 근거: [Supabase Data REST API](https://supabase.com/docs/guides/api), [PostgREST RPC](https://docs.postgrest.org/en/stable/references/api/functions.html), [Supabase 오류 코드](https://supabase.com/docs/guides/api/rest/postgrest-error-codes), [Supabase API 보안](https://supabase.com/docs/guides/api/securing-your-api).
+
+### 7.3 적재 요청·응답 예시
+
+아래 응답은 로컬 Supabase 스택(PostgREST v16.6)에 publishable key로 실제 요청해 얻었다. 이벤트(`POST /intervention_events`)도 키 이름만 다르고 같은 규칙을 따른다.
+
+**요청.** 배치는 최대 100개이며, 모든 객체가 같은 키를 가져야 한다. 값이 없는 필드도 키를 빼지 않고 `null`로 보낸다.
+
+```http
+POST /rest/v1/sensor_samples
+apikey: <publishable key>
+Content-Type: application/json
+Prefer: resolution=ignore-duplicates, return=representation
+
+[
+  {"sample_id": "00000000-0000-4000-8000-00000000000a", "participant_id": "p1", "session_id": null,
+   "occurred_at": "2026-11-28T01:00:00+09:00", "gravity_x": 0.1, "gravity_y": 0.2, "gravity_z": 9.8,
+   "illuminance_lux": null, "collection_phase": "MEASURING", "schema_version": 1},
+  …
+]
+```
+
+**성공.** `201`. 본문은 새로 적재된 행의 배열이며, 각 행에 서버가 부여한 `received_at`이 포함된다. `occurred_at`은 UTC로 돌아온다.
+
+```json
+201
+[{"sample_id": "00000000-0000-4000-8000-00000000000e", "participant_id": "p1", "session_id": null,
+  "occurred_at": "2026-11-27T16:00:00+00:00", "received_at": "2026-11-28T07:41:46.489792+00:00",
+  "gravity_x": 0.1, "gravity_y": 0.2, "gravity_z": 9.8, "illuminance_lux": 3.5,
+  "collection_phase": "MEASURING", "schema_version": 1}]
+```
+
+**중복·충돌.** 이미 있는 UUID가 섞여도 `201`이며, 그 행은 응답에서 빠진다. 중복 50개와 신규 50개를 보내면 신규 50개만 돌아온다. 내용이 같은 중복(멱등)과 내용이 다른 중복(충돌)은 응답으로 구분되지 않으므로, 빠진 UUID를 조회해 비교한다. 기존 행과 `received_at`은 바뀌지 않는다.
+
+```http
+GET /rest/v1/sensor_samples?sample_id=in.(00000000-0000-4000-8000-00000000000a,00000000-0000-4000-8000-00000000000b)
+apikey: <publishable key>
+```
+
+```json
+200
+[{"sample_id": "00000000-0000-4000-8000-00000000000a", …, "received_at": "2026-11-28T07:41:45.282908+00:00"},
+ {"sample_id": "00000000-0000-4000-8000-00000000000b", …, "received_at": "2026-11-28T07:41:45.299315+00:00"}]
+```
+
+**오류 응답.** 상태 코드와 `code` 값은 [Supabase 오류 코드](https://supabase.com/docs/guides/api/rest/postgrest-error-codes)를 참고한다.
 
 ## 8. 개인정보와 접근 경계
 
