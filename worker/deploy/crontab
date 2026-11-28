@@ -1,0 +1,8 @@
+# posture-worker cron 항목 (Pi에서 `crontab -e`로 붙여 넣는다)
+# 저장소를 ~/posture-to-sleep 에 clone했다고 가정한다. worker/.env는 직접 만든다(.env.example 참고).
+
+# 분석: 10분마다 script/run.sh (잠금으로 중복 실행 방지). 다른 서비스와 CPU를 다투지 않게 nice
+*/10 * * * * cd $HOME/posture-to-sleep/worker && mkdir -p logs && nice -n 10 script/run.sh --quiet >> logs/cron.log 2>&1
+
+# 로그 웹페이지: 부팅 후 Tailscale이 올라올 때까지 기다렸다가 띄운다
+@reboot sleep 60 && cd $HOME/posture-to-sleep/worker && mkdir -p logs && $HOME/.local/bin/uv run --env-file .env python -m posture_worker.logview >> logs/cron.log 2>&1
