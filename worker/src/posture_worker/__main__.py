@@ -88,8 +88,7 @@ def main() -> int:
     try:
         with db.connect(os.environ["DATABASE_URL"]) as conn:
             targets = db.find_targets(conn)
-            if targets:
-                log.info("run start: %d target(s)", len(targets))
+            log.info("run start: %d target(s)", len(targets))
             for pid in targets:
                 try:
                     process_participant(conn, pid)
