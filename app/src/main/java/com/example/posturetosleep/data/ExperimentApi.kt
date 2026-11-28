@@ -53,8 +53,10 @@ interface ExperimentApi {
     suspend fun getExperiment(participantId: String): ExperimentSnapshot
     suspend fun getCandidates(participantId: String): List<PostureCandidate>
     suspend fun selectCandidate(participantId: String, candidateId: String): String
+    /** 이번 요청으로 새로 적재된 UUID만 반환한다. 이미 있던 UUID는 빠지며 [findSamples]로 확인한다. */
     suspend fun insertSamples(samples: List<SensorSampleUpload>): Set<String>
+    /** 이번 요청으로 새로 적재된 UUID만 반환한다. 이미 있던 UUID는 빠지며 [findEvents]로 확인한다. */
     suspend fun insertEvents(events: List<InterventionEventUpload>): Set<String>
-    suspend fun findSample(sampleId: String): SensorSampleUpload?
-    suspend fun findEvent(eventId: String): InterventionEventUpload?
+    suspend fun findSamples(sampleIds: Collection<String>): List<SensorSampleUpload>
+    suspend fun findEvents(eventIds: Collection<String>): List<InterventionEventUpload>
 }
