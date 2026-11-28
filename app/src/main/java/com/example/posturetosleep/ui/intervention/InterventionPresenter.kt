@@ -3,6 +3,7 @@ package com.example.posturetosleep.ui.intervention
 import com.example.posturetosleep.core.AppCommand
 import com.example.posturetosleep.core.InterventionStage
 import com.example.posturetosleep.core.SessionState
+import com.example.posturetosleep.data.PostureCandidate
 import java.time.ZonedDateTime
 
 /** 한 프레임에 화면에 반영할 것. */
@@ -21,15 +22,25 @@ data class InterventionFrame(
  * 입력 연결 지점(실연동 시 A가 제공해야 하는 것):
  * - 세션 상태·세션 ID: `AppState.session`, `AppState.sessionId` → [onSession]
  * - 이번 세션의 날짜가 붙은 목표 취침 시각: AppState에 없음 → [onSession]의 `sessionTarget`
- * - 현재 자세(판정값): `AppState.gravity` + 회전 벡터(규약 변경 필요) → [onDeviation]
+ * - 현재 자세: `AppState.gravity` + 회전 벡터(규약 변경 필요)·화면 회전 → [onPosture]([PostureJudge]로 판정).
+ *   판정값을 직접 넣는 기존 경로 [onDeviation]도 그대로 쓸 수 있다(슬라이더 시험).
+ * - 목표 자세: 선택한 후보 → [setCandidateTarget]
  * - 30초 유지 완료 신호: AppState에 없음 → [onHoldCompleted]
  * - 화면 켜짐·꺼짐: AppState에 없음 → [onScreen]
  */
 class InterventionPresenter(
     val controller: InterventionEffectController = InterventionEffectController(),
     private val guidance: TargetTimeGuidance = TargetTimeGuidance(),
+    /** 실제 판정 흐름의 자세 판정기(높은 베개 대응). 머리 방향은 수락·재개 때 이 presenter가 고정한다. */
+    val judge: PostureJudge = PostureJudge(),
     private val dispatch: (AppCommand) -> Unit
 ) {
+    /** 직전 [onSession]의 세션 상태. 수락(→ ACTIVE)·재개(PAUSED → ACTIVE) 전이를 찾는 데 쓴다. */
+    private var lastSession: SessionState? = null
+    /** 가장 최근 [onPosture] 입력. 수락·재개 순간의 머리 방향 고정에 쓴다. */
+    private var lastInput: PostureInput? = null
+    /** 수락·재개 때 입력이 아직 없었으면 다음 [onPosture]에서 머리 방향을 고정한다. */
+    private var anchorPending = false
     var sessionTarget: ZonedDateTime? = null
         private set
     var screenOn: Boolean = true
@@ -44,6 +55,18 @@ class InterventionPresenter(
      */
     fun onSession(state: SessionState, sessionId: String?, sessionTarget: ZonedDateTime?, nowMs: Long, nowWall: ZonedDateTime) {
         controller.onSessionChanged(state)
+        val previous = lastSession
+        lastSession = state
+        if (state == SessionState.ACTIVE && previous != SessionState.ACTIVE) {
+            // [B 제안·확정 11-29] 수락(→ ACTIVE)과 재개(PAUSED → ACTIVE) 때 지금 회전 상태로 머리 방향을 다시 고정한다.
+            // 명령(AcceptIntervention·Resume)이 아니라 A가 발행한 상태 전이로 판단한다(허용되지 않은 명령은 상태를 바꾸지 않으므로).
+            anchorPending = !judge.anchorHead(lastInput)
+        } else if (state != SessionState.ACTIVE && state != SessionState.PAUSED) {
+            // 세션 밖(IDLE·CONFIRMATION·CANCELLED_TODAY·CLOSED): 고정한 머리 방향을 버린다. PAUSED는 재개 때 다시 고정.
+            // 단, 개발자 시험 목표는 저장 순간의 머리 방향을 함께 쓰므로 세션 시작 전에는 지우지 않는다.
+            if (previous == SessionState.ACTIVE || previous == SessionState.PAUSED) judge.clearHead()
+            anchorPending = false
+        }
         when (state) {
             SessionState.ACTIVE, SessionState.PAUSED -> {
                 if (sessionId != this.sessionId) {
@@ -87,6 +110,41 @@ class InterventionPresenter(
      * 화면 켜짐·꺼짐. 세션 종료(30분) 판정은 A가 한다. B는 꺼질 때 상태를 기억하고, 켜지면 첫 프레임을 복원한다.
      * 화면 켜짐·꺼짐만으로 Pause/Resume 명령을 보내지 않는다.
      */
+    /**
+     * 실제 판정 흐름: 센서 입력을 [PostureJudge]로 판정해 [onDeviation]에 넣는다.
+     * - PAUSED에서는 판정하지 않고 null(문서: 일시정지 중 수집·효과·판정 중단).
+     * - ACTIVE가 아니면(세션 전 등) 화면 표시용으로 판정만 돌려주고 효과에는 넣지 않는다.
+     * @return 이번 판정. 목표가 없거나 입력을 쓸 수 없으면 null
+     */
+    fun onPosture(input: PostureInput, nowMs: Long): Judgement? {
+        lastInput = input
+        val session = controller.session
+        if (session == SessionState.PAUSED) return null
+        if (anchorPending && session == SessionState.ACTIVE) anchorPending = !judge.anchorHead(input)
+        val result = judge.judge(input)
+        if (session == SessionState.ACTIVE) onDeviation(result?.result?.equivalentDegrees, nowMs)
+        return result
+    }
+
+    /**
+     * 실제 흐름의 목표 설정: 선택한 후보의 대표 중력을 그대로 쓴다([TargetSource.CANDIDATE]).
+     * 진행 중(목표 잠금)이면 바꾸지 않고 false.
+     */
+    fun setCandidateTarget(candidate: PostureCandidate): Boolean {
+        if (!controller.setTarget(candidate.representativeGravity)) return false
+        judge.setCandidateTarget(candidate)
+        return true
+    }
+
+    /**
+     * [개발자 모드 전용] 지금 센서 자세를 시험 목표로 저장한다([TargetSource.DEV_SENSOR_CAPTURE]).
+     * 기존 시험 동작처럼 세션 상태와 관계없이 저장한다. 실제 후보 선택과는 별개다.
+     */
+    fun captureDevTarget(input: PostureInput): Boolean {
+        lastInput = input
+        return judge.captureCurrentAsTarget(input)
+    }
+
     fun onScreen(on: Boolean, nowMs: Long) {
         if (on == screenOn) return
         screenOn = on

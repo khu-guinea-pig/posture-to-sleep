@@ -20,6 +20,7 @@ import com.example.posturetosleep.core.AppCommand
 import com.example.posturetosleep.core.ExperimentPhase
 import com.example.posturetosleep.core.GravityVector
 import com.example.posturetosleep.core.SessionState
+import com.example.posturetosleep.data.PostureCandidate
 import com.example.posturetosleep.ui.intervention.dev.DevPostureSensor
 import com.example.posturetosleep.ui.settings.BedtimeSettings
 import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
@@ -74,8 +75,11 @@ class InterventionFlowScreen(
     /** 테두리·가림 미리보기. 실제 앱에서는 같은 뷰를 다른 앱 위의 창으로 띄운다(Manifest 통합 후). */
     private val overlayPreview = InterventionOverlayView(context, windowAlpha = 1f)
     private val renderer = InterventionRenderer(SystemGrayscaleOutput(context), overlayPreview)
-    /** [개발자 모드 전용] 실제 센서. 통합 때 이 스위치와 [DevPostureSensor]는 뺀다. */
-    private val devSensor = DevPostureSensor(context)
+    /**
+     * [개발자 모드 전용] 실제 센서. presenter와 같은 판정기([PostureJudge])를 쓴다.
+     * 센서 모드에서는 실제 판정 흐름([InterventionPresenter.onPosture])으로 판정한다.
+     */
+    private val devSensor = DevPostureSensor(context, presenter.judge)
     private val sensorSwitch = CheckBox(context).apply {
         text = "실제 센서 쓰기 (개발자 시험 전용, 끄면 슬라이더)"
         isEnabled = devSensor.available
@@ -125,8 +129,14 @@ class InterventionFlowScreen(
             addView(angleBar)
             addView(sensorSwitch)
             addView(button("지금 자세를 목표로 (세로로, 위쪽을 머리 쪽으로 들고)") {
-                note(if (devSensor.captureTarget()) "센서: 지금 자세를 목표로 고정" else "센서: 값이 없거나 휴대폰이 거의 수직이라 고정하지 못함")
+                note(if (devSensor.captureTarget()) "센서: 지금 자세를 목표로 고정 (시험 목표 DEV_SENSOR_CAPTURE)" else "센서: 값이 없어 고정하지 못함(실제 센서를 먼저 켜세요)")
             })
+            addView(text("개발자용 후보 예시 (실제 흐름처럼 후보의 대표 중력을 목표로, CANDIDATE). " +
+                "실제 센서를 켠 채 고르고 수락하면 수락 순간 머리 방향을 고정합니다. " +
+                "목표는 IDLE에서만 바꿀 수 있습니다(시작 확인부터 잠김): 'A: 조건 충족' 체크를 끄고 '다음 날로'를 누른 뒤 고르고, 다시 체크하세요."))
+            for (pair in DEV_CANDIDATES.chunked(2)) {
+                addView(row(*pair.map { (label, candidate) -> label to { chooseCandidate(label, candidate) } }.toTypedArray()))
+            }
             addView(button("A: 30초 유지 완료 신호") {
                 val started = presenter.onHoldCompleted(clock.mono, clock.wall)
                 note(if (started) "2단계 시작" else "무시됨(ACTIVE·1단계가 아니거나 목표 시각 없음)")
@@ -198,6 +208,14 @@ class InterventionFlowScreen(
         note(if (on) "SCREEN_TURNED_ON" else "SCREEN_TURNED_OFF")
     }
 
+    private fun chooseCandidate(label: String, candidate: PostureCandidate) {
+        note(if (presenter.setCandidateTarget(candidate)) {
+            val g = candidate.representativeGravity
+            "후보 목표: $label (${f(g.x)}, ${f(g.y)}, ${f(g.z)}) · CANDIDATE" +
+                if (BodyFrame.preferContentFrame(g)) " · 세워 봄 판정" else ""
+        } else "후보를 바꾸지 못함(진행 중에는 목표 잠금)")
+    }
+
     private fun respond(accepted: Boolean) {
         val content = shownContent ?: return
         presenter.respond(content, accepted)
@@ -207,14 +225,28 @@ class InterventionFlowScreen(
         val settings = settingsStore.load()
         core.evaluate(settings)
         presenter.onSession(core.session, core.sessionId, core.sessionTarget, clock.mono, clock.wall)
-        val judge: Double? = if (devSensor.running) devSensor.equivalentDegrees() else angleBar.progress / 10.0
-        angleLabel.text = if (devSensor.running) {
-            val r = devSensor.result()
-            if (r == null) "판정값: - (센서: 목표를 아직 잡지 않음)"
-            else "판정값: ${f(r.equivalentDegrees)} (센서: 좌우 ${f(r.rollDiffDegrees)}°, 위아래 ${f(r.pitchDiffDegrees)}°)"
-        } else "판정값: ${f(judge ?: 0.0)} (현재 자세 차이, 가짜)"
         // 단계 판정 지연(0.5초)은 가짜 시계가 아닌 실제 시간으로 잰다. 가짜 시계를 멈춰도 단계가 바뀌게 하려는 것.
-        if (presenter.screenOn) presenter.onDeviation(judge, SystemClock.elapsedRealtime())
+        val now = SystemClock.elapsedRealtime()
+        if (devSensor.running) {
+            // 실제 판정 흐름: PostureJudge(높은 베개·머리 방향 3D) → presenter.onDeviation
+            val input = devSensor.input()
+            val j = when {
+                input == null -> null
+                presenter.screenOn -> presenter.onPosture(input, now)
+                else -> presenter.judge.judge(input) // 화면 꺼짐: 표시만, 효과에는 넣지 않음(기존과 같음)
+            }
+            angleLabel.text = when {
+                j != null -> "판정값: ${f(j.result.equivalentDegrees)} (센서: 좌우 ${f(j.result.rollDiffDegrees)}°, " +
+                    "위아래 ${f(j.result.pitchDiffDegrees)}°)\n방식: ${j.method.label} · 목표: ${sourceLabel(j.source)}"
+                core.session == SessionState.PAUSED -> "판정값: - (일시정지: 판정 중단)"
+                !devSensor.hasTarget -> "판정값: - (센서: 목표를 아직 잡지 않음)"
+                else -> "판정값: - (센서값 없음)"
+            }
+        } else {
+            val judge = angleBar.progress / 10.0
+            angleLabel.text = "판정값: ${f(judge)} (현재 자세 차이, 가짜)"
+            if (presenter.screenOn) presenter.onDeviation(judge, now)
+        }
         val frame = presenter.frame(clock.mono)
         frame.guidance?.let {
             guidanceBanner.text = it
@@ -247,6 +279,10 @@ class InterventionFlowScreen(
             appendLine("이번 세션 목표: ${presenter.sessionTarget?.format(DT) ?: "-"}")
             appendLine("단계: ${e.stage}   자세 알림: ${levelLabel(e.level)}   가림: ${pct(e.obscureProgress)}")
             appendLine("흑백 권한: ${if (renderer.grayscaleAvailable) "있음 (휴대폰 전체 흑백 적용)" else "없음 (Manifest 통합 전, 미리보기에만 표시)"}")
+            val pj = presenter.judge
+            appendLine("판정 목표: ${pj.source?.let { sourceLabel(it) } ?: "없음"}" +
+                (pj.candidateId?.let { " ($it)" } ?: "") +
+                "   머리 방향: ${if (pj.head != null) "고정됨" else "없음(중력 방식)"}")
             append("화면 꺼짐 누적(A, ACTIVE 중): ${core.screenOffMinutes(clock.mono)?.let { "${f(it)}분 / 30분" } ?: "-"}")
         }
         previewPaint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(renderer.targetSaturation(e).toFloat()) })
@@ -371,6 +407,10 @@ class InterventionFlowScreen(
     }
     private fun f(v: Double) = String.format(Locale.US, "%.1f", v)
     private fun pct(v: Double) = String.format(Locale.US, "%.0f%%", v * 100)
+    private fun sourceLabel(source: TargetSource) = when (source) {
+        TargetSource.CANDIDATE -> "후보(CANDIDATE)"
+        TargetSource.DEV_SENSOR_CAPTURE -> "센서 저장 시험 목표(DEV_SENSOR_CAPTURE)"
+    }
     private fun levelLabel(level: AlertLevel) = when (level) {
         AlertLevel.NONE -> "없음"
         AlertLevel.WARNING -> "경고(테두리)"
@@ -381,6 +421,27 @@ class InterventionFlowScreen(
         const val MATCH = LinearLayout.LayoutParams.MATCH_PARENT
         /** 슬라이더 시험용 목표 자세(화면이 위를 향해 누운 자세). 값 자체는 판정에 쓰이지 않는다. */
         val FLOW_TEST_TARGET = GravityVector(0.0, 0.0, 9.81)
+
+        /**
+         * [개발자 모드 전용] 이 화면에서만 쓰는 후보 예시. 실제 센서 좌표(바로 누워 휴대폰을 얼굴 위로 들면 z ≈ −9.81)에 맞춘 값이다.
+         * 기존 [FakeCandidateSource](자세·효과 시험 화면)의 값과 의미는 바꾸지 않는다. 서버·실제 데이터와 무관하다.
+         */
+        val DEV_CANDIDATES: List<Pair<String, PostureCandidate>> = listOf(
+            "바로 누움" to devCandidate("d1", GravityVector(0.0, 0.0, -9.81)),
+            "휴대폰 30° 세움" to devCandidate("d2", GravityVector(0.0, 4.905, -8.496)),
+            "오른쪽 옆으로 누움" to devCandidate("d3", GravityVector(-9.81, 0.0, 0.0)),
+            // 11-29 실험 로그 목표(높은 베개, 휴대폰 약 75°). 세워 봄 판정 대상.
+            "높은 베개 (75°)" to devCandidate("d4", GravityVector(-0.5222, 9.5068, -2.3633))
+        )
+
+        private fun devCandidate(suffix: String, gravity: GravityVector) = PostureCandidate(
+            candidateId = "dev-example-$suffix",
+            participantId = "dev",
+            representativeGravity = gravity,
+            frequency = 0,
+            lastObservedOn = "dev",
+            analysisVersion = "dev-example"
+        )
         const val PREVIEW_PX = 360
         const val TICK_MS = 200L
         /** [문서] ACTIVE 중 화면 30분 연속 꺼짐 → CLOSED (A 담당, 여기서는 흉내). */
