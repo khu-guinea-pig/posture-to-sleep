@@ -34,10 +34,17 @@ class PostureInput(
     val displayRotation: Int
 )
 
+/**
+ * @property current 이번 판정에 실제로 쓴 현재 자세(방식에 따라 화면 회전 보정 중력 또는 몸 기준 가상 중력).
+ *   3D 안내([com.example.posturetosleep.ui.guide.GuideInput])에 넣으면 판정과 같은 좌표가 된다.
+ * @property target 이번 판정의 목표. 후보 목표면 [com.example.posturetosleep.data.PostureCandidate.representativeGravity] 그대로.
+ */
 data class Judgement(
     val result: PostureDeviation.Result,
     val method: JudgeMethod,
-    val source: TargetSource
+    val source: TargetSource,
+    val current: GravityVector,
+    val target: GravityVector
 )
 
 /**
@@ -104,18 +111,16 @@ class PostureJudge(private val thresholds: PostureThresholds = PostureThresholds
         val from = source ?: return null
         val content = contentGravity(input)
         if (BodyFrame.preferContentFrame(goal)) {
-            return content?.let { PostureDeviation.compute(it, goal, thresholds) }
-                ?.let { Judgement(it, JudgeMethod.STEEP_CONTENT, from) }
+            return content?.let { c -> PostureDeviation.compute(c, goal, thresholds)?.let { Judgement(it, JudgeMethod.STEEP_CONTENT, from, c, goal) } }
         }
         val r = input.rotationMatrix
         val h = head
         if (r != null && h != null) {
             BodyFrame.virtualGravity(r, h)?.let { virtual ->
-                PostureDeviation.compute(virtual, goal, thresholds)?.let { return Judgement(it, JudgeMethod.ROTATION_VECTOR, from) }
+                PostureDeviation.compute(virtual, goal, thresholds)?.let { return Judgement(it, JudgeMethod.ROTATION_VECTOR, from, virtual, goal) }
             }
         }
-        return content?.let { PostureDeviation.compute(it, goal, thresholds) }
-            ?.let { Judgement(it, JudgeMethod.GRAVITY, from) }
+        return content?.let { c -> PostureDeviation.compute(c, goal, thresholds)?.let { Judgement(it, JudgeMethod.GRAVITY, from, c, goal) } }
     }
 
     private fun contentGravity(input: PostureInput): GravityVector? {
