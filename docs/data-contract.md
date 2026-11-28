@@ -39,11 +39,12 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 ### 3.2 센서 샘플
 
 - 중력 벡터는 기기 축의 원시 값(m/s²)으로 1초 간격으로 기록한다. 중력 센서 미지원·읽기 실패 시 자세 샘플을 만들지 않고 `SENSOR_UNAVAILABLE`을 기록한다. 조도 결측은 NULL로 저장한다.
+- 샘플마다 그 시점의 침대 판정 결과를 `bed_state`(`IN_BED`/`OUT_OF_BED`/`UNKNOWN`)로 함께 보낸다. 분석 워커는 측정 기간의 `IN_BED` 샘플만 군집화한다.
 - 화면 켜짐·꺼짐은 샘플 필드가 아닌 상태 변경 이벤트다. 서버 샘플에 위치 좌표나 집 안/밖 상태를 넣지 않는다. 침대 판정 모델의 입력과 `UNKNOWN` 처리는 [시스템 구조와 상태 전이](architecture.md#2-android-내부-책임)를 따른다.
 
 ### 3.3 자세 후보와 선택
 
-- 후보는 5일 측정 중 관측된 스마트폰 사용 자세의 군집 결과이며 실제 수면 진입 순간의 자세로 단정하지 않는다. 후보 ID를 다른 자세에 재사용하지 않는다.
+- 후보 ID를 다른 자세에 재사용하지 않는다.
 - 선택한 후보는 해당 참여자 소유여야 한다. DB 함수가 검증하며 저장 성공 후에만 앱 선택 상태를 확정한다. 명시적 선택이 없을 때의 순서와 후보 0개 동작은 [US-08](requirements.md#us-08-목표-자세-후보-조회와-선택)을 따른다.
 
 ### 3.4 세션과 분석 이력
@@ -122,7 +123,7 @@ Android 로컬 저장에는 Room을, 기본 서버 적재 경로에는 Supabase 
 | `getExperiment` / `getCandidates` | `GET /participants` / `GET /posture_candidates` |
 | `selectCandidate` | `POST /rpc/select_posture_candidate` |
 
-워커 전용 `start_analysis`·`complete_analysis`·`fail_analysis`는 `POST /rpc/<함수명>`으로 호출하며 Android의 `ExperimentApi`에는 포함하지 않는다.
+분석 워커는 HTTP API를 쓰지 않고 psycopg로 Postgres에 직접 연결한다. Raspberry Pi에는 IPv6 경로가 없으므로 IPv4를 지원하는 Supavisor session pooler로 접속하고, 접속 문자열은 Pi에만 둔다. 대상·샘플 조회는 SQL로, 워커 전용 `start_analysis`·`complete_analysis`·`fail_analysis`는 `SELECT public.<함수명>(…)`으로 호출한다. 이 RPC들은 Android의 `ExperimentApi`에 포함하지 않는다. 접속 방식: [Supabase Postgres 연결](https://supabase.com/docs/guides/database/connecting-to-postgres).
 
 1. 필수 시각·로컬 집 위치 설정 뒤 참여자를 등록한다. 중복 ID 오류(`409`/`23505`)에는 다른 ID를 입력하도록 안내한다. 성공 후 `start_measurement`를 호출하고 반환된 서버 시작 시각을 저장한다. 재호출해도 시각은 바뀌지 않는다.
 2. 샘플은 `sensor_samples`에, 이벤트는 `intervention_events`에 insert한다. `SensorSampleUpload.gravity`의 세 값을 DB의 `gravity_x/y/z`에 펼쳐 보내고 서버가 부여하는 `received_at`은 보내지 않는다. 서버에서 확인된 UUID만 로컬 전송 완료로 표시한다.
@@ -146,7 +147,7 @@ Prefer: resolution=ignore-duplicates, return=representation
 [
   {"sample_id": "00000000-0000-4000-8000-00000000000a", "participant_id": "p1", "session_id": null,
    "occurred_at": "2026-11-28T01:00:00+09:00", "gravity_x": 0.1, "gravity_y": 0.2, "gravity_z": 9.8,
-   "illuminance_lux": null, "collection_phase": "MEASURING", "schema_version": 1},
+   "illuminance_lux": null, "collection_phase": "MEASURING", "bed_state": "IN_BED", "schema_version": 1},
   …
 ]
 ```
@@ -156,9 +157,9 @@ Prefer: resolution=ignore-duplicates, return=representation
 ```json
 201
 [{"sample_id": "00000000-0000-4000-8000-00000000000e", "participant_id": "p1", "session_id": null,
-  "occurred_at": "2026-11-27T16:00:00+00:00", "received_at": "2026-11-28T07:41:46.489792+00:00",
+  "occurred_at": "2026-11-27T16:00:00+00:00", "received_at": "2026-11-28T14:03:14.765595+00:00",
   "gravity_x": 0.1, "gravity_y": 0.2, "gravity_z": 9.8, "illuminance_lux": 3.5,
-  "collection_phase": "MEASURING", "schema_version": 1}]
+  "collection_phase": "MEASURING", "schema_version": 1, "bed_state": "IN_BED"}]
 ```
 
 **중복·충돌.** 이미 있는 UUID가 섞여도 `201`이며, 그 행은 응답에서 빠진다. 중복 50개와 신규 50개를 보내면 신규 50개만 돌아온다. 내용이 같은 중복(멱등)과 내용이 다른 중복(충돌)은 응답으로 구분되지 않으므로, 빠진 UUID를 조회해 비교한다. 기존 행과 `received_at`은 바뀌지 않는다.
@@ -170,8 +171,8 @@ apikey: <publishable key>
 
 ```json
 200
-[{"sample_id": "00000000-0000-4000-8000-00000000000a", …, "received_at": "2026-11-28T07:41:45.282908+00:00"},
- {"sample_id": "00000000-0000-4000-8000-00000000000b", …, "received_at": "2026-11-28T07:41:45.299315+00:00"}]
+[{"sample_id": "00000000-0000-4000-8000-00000000000a", …, "received_at": "2026-11-28T14:03:14.72567+00:00"},
+ {"sample_id": "00000000-0000-4000-8000-00000000000b", …, "received_at": "2026-11-28T14:03:14.72567+00:00"}]
 ```
 
 **오류 응답.** 상태 코드와 `code` 값은 [Supabase 오류 코드](https://supabase.com/docs/guides/api/rest/postgrest-error-codes)를 참고한다.
