@@ -43,7 +43,7 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 
 ### 3.3 자세 후보와 선택
 
-- 후보는 5일 측정 중 관측된 스마트폰 사용 자세의 군집 결과이며 실제 수면 진입 순간의 자세로 단정하지 않는다. 후보 ID를 다른 자세에 재사용하지 않는다.
+- 후보 ID를 다른 자세에 재사용하지 않는다.
 - 선택한 후보는 해당 참여자 소유여야 한다. DB 함수가 검증하며 저장 성공 후에만 앱 선택 상태를 확정한다. 명시적 선택이 없을 때의 순서와 후보 0개 동작은 [US-08](requirements.md#us-08-목표-자세-후보-조회와-선택)을 따른다.
 
 ### 3.4 세션과 분석 이력
@@ -122,7 +122,7 @@ Android 로컬 저장에는 Room을, 기본 서버 적재 경로에는 Supabase 
 | `getExperiment` / `getCandidates` | `GET /participants` / `GET /posture_candidates` |
 | `selectCandidate` | `POST /rpc/select_posture_candidate` |
 
-워커 전용 `start_analysis`·`complete_analysis`·`fail_analysis`는 `POST /rpc/<함수명>`으로 호출하며 Android의 `ExperimentApi`에는 포함하지 않는다.
+분석 워커는 HTTP API를 쓰지 않고 psycopg로 Postgres에 직접 연결한다. Raspberry Pi에는 IPv6 경로가 없으므로 IPv4를 지원하는 Supavisor session pooler로 접속하고, 접속 문자열은 Pi에만 둔다. 대상·샘플 조회는 SQL로, 워커 전용 `start_analysis`·`complete_analysis`·`fail_analysis`는 `SELECT public.<함수명>(…)`으로 호출한다. 이 RPC들은 Android의 `ExperimentApi`에 포함하지 않는다. 접속 방식: [Supabase Postgres 연결](https://supabase.com/docs/guides/database/connecting-to-postgres).
 
 1. 필수 시각·로컬 집 위치 설정 뒤 참여자를 등록한다. 중복 ID 오류(`409`/`23505`)에는 다른 ID를 입력하도록 안내한다. 성공 후 `start_measurement`를 호출하고 반환된 서버 시작 시각을 저장한다. 재호출해도 시각은 바뀌지 않는다.
 2. 샘플은 `sensor_samples`에, 이벤트는 `intervention_events`에 insert한다. `SensorSampleUpload.gravity`의 세 값을 DB의 `gravity_x/y/z`에 펼쳐 보내고 서버가 부여하는 `received_at`은 보내지 않는다. 서버에서 확인된 UUID만 로컬 전송 완료로 표시한다.
