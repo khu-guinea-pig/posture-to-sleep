@@ -29,15 +29,6 @@ def conn():
         c.execute(f"do $$ begin create role {role} nologin; exception when duplicate_object then null; end $$")
     for f in MIGRATIONS:
         c.execute(f.read_text())
-    # bed_state 마이그레이션이 들어오기 전까지 테스트에서 직접 추가한다.
-    c.execute("""
-        do $$ begin
-          if not exists (select 1 from information_schema.columns
-                          where table_name = 'sensor_samples' and column_name = 'bed_state') then
-            create type public.bed_state as enum ('IN_BED', 'OUT_OF_BED', 'UNKNOWN');
-            alter table public.sensor_samples add column bed_state public.bed_state not null;
-          end if;
-        end $$""")
     yield c
     c.close()
 

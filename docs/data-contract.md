@@ -39,6 +39,7 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 ### 3.2 센서 샘플
 
 - 중력 벡터는 기기 축의 원시 값(m/s²)으로 1초 간격으로 기록한다. 중력 센서 미지원·읽기 실패 시 자세 샘플을 만들지 않고 `SENSOR_UNAVAILABLE`을 기록한다. 조도 결측은 NULL로 저장한다.
+- 샘플마다 그 시점의 침대 판정 결과를 `bed_state`(`IN_BED`/`OUT_OF_BED`/`UNKNOWN`)로 함께 보낸다. 분석 워커는 측정 기간의 `IN_BED` 샘플만 군집화한다.
 - 화면 켜짐·꺼짐은 샘플 필드가 아닌 상태 변경 이벤트다. 서버 샘플에 위치 좌표나 집 안/밖 상태를 넣지 않는다. 침대 판정 모델의 입력과 `UNKNOWN` 처리는 [시스템 구조와 상태 전이](architecture.md#2-android-내부-책임)를 따른다.
 
 ### 3.3 자세 후보와 선택
@@ -146,7 +147,7 @@ Prefer: resolution=ignore-duplicates, return=representation
 [
   {"sample_id": "00000000-0000-4000-8000-00000000000a", "participant_id": "p1", "session_id": null,
    "occurred_at": "2026-11-28T01:00:00+09:00", "gravity_x": 0.1, "gravity_y": 0.2, "gravity_z": 9.8,
-   "illuminance_lux": null, "collection_phase": "MEASURING", "schema_version": 1},
+   "illuminance_lux": null, "collection_phase": "MEASURING", "bed_state": "IN_BED", "schema_version": 1},
   …
 ]
 ```
@@ -158,7 +159,7 @@ Prefer: resolution=ignore-duplicates, return=representation
 [{"sample_id": "00000000-0000-4000-8000-00000000000e", "participant_id": "p1", "session_id": null,
   "occurred_at": "2026-11-27T16:00:00+00:00", "received_at": "2026-11-28T07:41:46.489792+00:00",
   "gravity_x": 0.1, "gravity_y": 0.2, "gravity_z": 9.8, "illuminance_lux": 3.5,
-  "collection_phase": "MEASURING", "schema_version": 1}]
+  "collection_phase": "MEASURING", "schema_version": 1, "bed_state": "IN_BED"}]
 ```
 
 **중복·충돌.** 이미 있는 UUID가 섞여도 `201`이며, 그 행은 응답에서 빠진다. 중복 50개와 신규 50개를 보내면 신규 50개만 돌아온다. 내용이 같은 중복(멱등)과 내용이 다른 중복(충돌)은 응답으로 구분되지 않으므로, 빠진 UUID를 조회해 비교한다. 기존 행과 `received_at`은 바뀌지 않는다.
