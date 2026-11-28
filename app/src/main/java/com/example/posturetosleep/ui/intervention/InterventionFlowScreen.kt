@@ -7,6 +7,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
@@ -17,7 +18,9 @@ import android.widget.SeekBar
 import android.widget.TextView
 import com.example.posturetosleep.core.AppCommand
 import com.example.posturetosleep.core.ExperimentPhase
+import com.example.posturetosleep.core.GravityVector
 import com.example.posturetosleep.core.SessionState
+import com.example.posturetosleep.ui.intervention.dev.DevPostureSensor
 import com.example.posturetosleep.ui.settings.BedtimeSettings
 import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
 import com.example.posturetosleep.ui.settings.SleepWindow
@@ -68,7 +71,16 @@ class InterventionFlowScreen(
     private val angleLabel = text("")
     private val angleBar = SeekBar(context).apply { max = 600; progress = 50 }
     private val colorSample = ColorSampleView(context)
-    private val obscureView = CornerObscureView(context)
+    /** 테두리·가림 미리보기. 실제 앱에서는 같은 뷰를 다른 앱 위의 창으로 띄운다(Manifest 통합 후). */
+    private val overlayPreview = InterventionOverlayView(context, windowAlpha = 1f)
+    private val renderer = InterventionRenderer(SystemGrayscaleOutput(context), overlayPreview)
+    /** [개발자 모드 전용] 실제 센서. 통합 때 이 스위치와 [DevPostureSensor]는 뺀다. */
+    private val devSensor = DevPostureSensor(context)
+    private val sensorSwitch = CheckBox(context).apply {
+        text = "실제 센서 쓰기 (개발자 시험 전용, 끄면 슬라이더)"
+        isEnabled = devSensor.available
+        if (!devSensor.available) text = "실제 센서 쓰기 (이 기기에 회전 벡터 센서 없음)"
+    }
     private val previewPaint = Paint()
     private val offCover = text("화면 꺼짐").apply {
         setBackgroundColor(Color.BLACK); setTextColor(Color.GRAY); textSize = 20f; visibility = View.GONE
@@ -108,9 +120,13 @@ class InterventionFlowScreen(
                 ))
             })
 
-            addView(title("1단계: 자세 (판정값 20 = 경계)"))
+            addView(title("1단계: 자세 (판정값 20 = 경계, 경고 15°·흑백 20°)"))
             addView(angleLabel)
             addView(angleBar)
+            addView(sensorSwitch)
+            addView(button("지금 자세를 목표로 (세로로, 위쪽을 머리 쪽으로 들고)") {
+                note(if (devSensor.captureTarget()) "센서: 지금 자세를 목표로 고정" else "센서: 값이 없거나 휴대폰이 거의 수직이라 고정하지 못함")
+            })
             addView(button("A: 30초 유지 완료 신호") {
                 val started = presenter.onHoldCompleted(clock.mono, clock.wall)
                 note(if (started) "2단계 시작" else "무시됨(ACTIVE·1단계가 아니거나 목표 시각 없음)")
@@ -123,24 +139,39 @@ class InterventionFlowScreen(
             ))
             addView(button("다음 날로(상태 IDLE)") { core.resetDay(); note("A: 새 날, IDLE") })
 
-            addView(title("미리보기 (채도·가림)"))
+            addView(title("미리보기 (흑백·테두리·가림)"))
             addView(FrameLayout(context).apply {
                 addView(colorSample, FrameLayout.LayoutParams(MATCH, PREVIEW_PX))
-                addView(obscureView, FrameLayout.LayoutParams(MATCH, PREVIEW_PX))
+                addView(overlayPreview, FrameLayout.LayoutParams(MATCH, PREVIEW_PX))
                 addView(offCover, FrameLayout.LayoutParams(MATCH, PREVIEW_PX))
             }, LinearLayout.LayoutParams(MATCH, PREVIEW_PX))
             addView(title("기록 (A가 남길 이벤트·B 명령)"))
             addView(log)
         })
         addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) { handler.post(ticker) }
+            override fun onViewAttachedToWindow(v: View) {
+                if (sensorSwitch.isChecked) devSensor.start()
+                handler.post(ticker)
+            }
             override fun onViewDetachedFromWindow(v: View) { stop() }
         })
     }
 
     init {
         colorSample.setLayerType(View.LAYER_TYPE_HARDWARE, previewPaint)
-        obscureView.alphaCap = InterventionOverlayView.OBSCURE_MAX_ALPHA
+        // 슬라이더가 판정값을 바로 넣으므로 목표 자세는 아무 값이면 된다. 없으면 컨트롤러가 효과를 켜지 않는다.
+        // 실제 흐름에서는 선택한 후보의 대표 중력값을 넣는다(A·C 데이터).
+        presenter.controller.setTarget(FLOW_TEST_TARGET)
+        sensorSwitch.setOnCheckedChangeListener { _, on ->
+            if (on) {
+                val started = devSensor.start()
+                note(if (started) "센서 켬: '지금 자세를 목표로'를 눌러 기준을 잡으세요" else "센서를 켜지 못함")
+                if (!started) sensorSwitch.isChecked = false
+            } else {
+                devSensor.stop()
+                note("센서 끔: 슬라이더 사용")
+            }
+        }
         screenToggle.isAllCaps = false
         screenToggle.setOnClickListener { setScreen(!presenter.screenOn) }
         setScreen(true)
@@ -154,7 +185,11 @@ class InterventionFlowScreen(
         }
     }
 
-    private fun stop() = handler.removeCallbacks(ticker)
+    private fun stop() {
+        handler.removeCallbacks(ticker)
+        devSensor.stop()
+        renderer.release()
+    }
 
     private fun setScreen(on: Boolean) {
         presenter.onScreen(on, clock.mono)
@@ -172,9 +207,14 @@ class InterventionFlowScreen(
         val settings = settingsStore.load()
         core.evaluate(settings)
         presenter.onSession(core.session, core.sessionId, core.sessionTarget, clock.mono, clock.wall)
-        val judge = angleBar.progress / 10.0
-        angleLabel.text = "판정값: ${f(judge)} (현재 자세 차이, 가짜)"
-        if (presenter.screenOn) presenter.onDeviation(judge)
+        val judge: Double? = if (devSensor.running) devSensor.equivalentDegrees() else angleBar.progress / 10.0
+        angleLabel.text = if (devSensor.running) {
+            val r = devSensor.result()
+            if (r == null) "판정값: - (센서: 목표를 아직 잡지 않음)"
+            else "판정값: ${f(r.equivalentDegrees)} (센서: 좌우 ${f(r.rollDiffDegrees)}°, 위아래 ${f(r.pitchDiffDegrees)}°)"
+        } else "판정값: ${f(judge ?: 0.0)} (현재 자세 차이, 가짜)"
+        // 단계 판정 지연(0.5초)은 가짜 시계가 아닌 실제 시간으로 잰다. 가짜 시계를 멈춰도 단계가 바뀌게 하려는 것.
+        if (presenter.screenOn) presenter.onDeviation(judge, SystemClock.elapsedRealtime())
         val frame = presenter.frame(clock.mono)
         frame.guidance?.let {
             guidanceBanner.text = it
@@ -205,12 +245,13 @@ class InterventionFlowScreen(
             appendLine("세션: ${core.session}${core.sessionId?.let { " ($it)" } ?: ""}" +
                 (core.retryAt?.let { "   재평가 가능: ${it.format(DT)} (A)" } ?: ""))
             appendLine("이번 세션 목표: ${presenter.sessionTarget?.format(DT) ?: "-"}")
-            appendLine("단계: ${e.stage}   채도: ${pct(e.saturation)}   가림: ${pct(e.obscureProgress)}")
+            appendLine("단계: ${e.stage}   자세 알림: ${levelLabel(e.level)}   가림: ${pct(e.obscureProgress)}")
+            appendLine("흑백 권한: ${if (renderer.grayscaleAvailable) "있음 (휴대폰 전체 흑백 적용)" else "없음 (Manifest 통합 전, 미리보기에만 표시)"}")
             append("화면 꺼짐 누적(A, ACTIVE 중): ${core.screenOffMinutes(clock.mono)?.let { "${f(it)}분 / 30분" } ?: "-"}")
         }
-        previewPaint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(e.saturation.toFloat()) })
+        previewPaint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(renderer.targetSaturation(e).toFloat()) })
         colorSample.setLayerPaint(previewPaint)
-        obscureView.progress = e.obscureProgress.toFloat()
+        renderer.render(e)
         offCover.visibility = if (presenter.screenOn) View.GONE else View.VISIBLE
     }
 
@@ -330,9 +371,16 @@ class InterventionFlowScreen(
     }
     private fun f(v: Double) = String.format(Locale.US, "%.1f", v)
     private fun pct(v: Double) = String.format(Locale.US, "%.0f%%", v * 100)
+    private fun levelLabel(level: AlertLevel) = when (level) {
+        AlertLevel.NONE -> "없음"
+        AlertLevel.WARNING -> "경고(테두리)"
+        AlertLevel.GRAYSCALE -> "흑백"
+    }
 
     private companion object {
         const val MATCH = LinearLayout.LayoutParams.MATCH_PARENT
+        /** 슬라이더 시험용 목표 자세(화면이 위를 향해 누운 자세). 값 자체는 판정에 쓰이지 않는다. */
+        val FLOW_TEST_TARGET = GravityVector(0.0, 0.0, 9.81)
         const val PREVIEW_PX = 360
         const val TICK_MS = 200L
         /** [문서] ACTIVE 중 화면 30분 연속 꺼짐 → CLOSED (A 담당, 여기서는 흉내). */

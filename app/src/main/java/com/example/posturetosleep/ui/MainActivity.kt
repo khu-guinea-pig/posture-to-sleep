@@ -13,6 +13,7 @@ import com.example.posturetosleep.ui.home.ParticipantNavigator
 import com.example.posturetosleep.ui.home.ParticipantShell
 import com.example.posturetosleep.ui.intervention.InterventionFlowScreen
 import com.example.posturetosleep.ui.intervention.PostureTestScreen
+import com.example.posturetosleep.ui.intervention.SystemGrayscaleOutput
 import com.example.posturetosleep.ui.settings.BedtimeSettingsScreen
 import com.example.posturetosleep.ui.settings.InMemoryBedtimeSettingsStore
 
@@ -39,6 +40,9 @@ class MainActivity : Activity() {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
             backCallback = callback
         }
+        // 흑백을 켠 채 앱이 강제 종료됐을 때를 대비해 원래 색 보정 설정으로 되돌린다.
+        // 우리가 켠 기록이 없거나 권한이 없으면 아무것도 하지 않는다.
+        SystemGrayscaleOutput(this).restore()
         if (store.load().isComplete) showRoot(shell().root) else showRoot(onboardingView())
     }
 

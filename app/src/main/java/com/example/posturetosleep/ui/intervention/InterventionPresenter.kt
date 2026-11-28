@@ -62,8 +62,11 @@ class InterventionPresenter(
         }
     }
 
-    /** [PostureDeviation] 판정값(20 = 경계). 채도는 [SaturationCurve]로 계산한다. */
-    fun onDeviation(equivalentDegrees: Double?) = controller.onDeviation(equivalentDegrees)
+    /**
+     * [PostureDeviation] 판정값(20 = 경계). 채도([SaturationCurve])와 단계식 알림([PostureAlertTracker])을 함께 계산한다.
+     * @param nowMs 단계 판정 지연(0.5초)을 재는 단조 증가 시계 값
+     */
+    fun onDeviation(equivalentDegrees: Double?, nowMs: Long) = controller.onDeviation(equivalentDegrees, nowMs)
 
     /**
      * A의 30초 유지 완료 신호. 1단계였다면 2단계를 시작하고 명령을 보낸다.

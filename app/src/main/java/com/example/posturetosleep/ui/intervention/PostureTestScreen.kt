@@ -102,7 +102,8 @@ class PostureTestScreen(
                 val g = currentFakeGravity()
                 val goal = controller.target
                 controller.onDeviation(
-                    if (g != null && goal != null) PostureDeviation.compute(g, goal)?.equivalentDegrees else null
+                    if (g != null && goal != null) PostureDeviation.compute(g, goal)?.equivalentDegrees else null,
+                    now
                 )
             }
             render(now)
@@ -276,7 +277,7 @@ class PostureTestScreen(
             appendLine("효과 적용: ${if (state.effectsOn) "예" else "아니오"}")
             appendLine("단계: ${state.stage}")
             appendLine("판정값: ${state.angleDegrees?.let { fmt(it) } ?: "-"} (20 = 경계: 좌우 15° 또는 위아래 30°)")
-            appendLine("채도: ${fmt(state.saturation * 100)}%")
+            appendLine("채도(서서히 방식): ${fmt(state.saturation * 100)}%   단계식 알림: ${state.level}")
             append("가림 진행률: ${fmt(state.obscureProgress * 100)}%")
         }
 

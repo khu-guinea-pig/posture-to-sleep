@@ -14,7 +14,12 @@ data class EffectState(
     /** 1.0 = 원래 채도, 0.0 = 완전 흑백. */
     val saturation: Double,
     /** 0.0~1.0 점진적 화면 가림 진행률. */
-    val obscureProgress: Double
+    val obscureProgress: Double,
+    /**
+     * 단계식 자세 알림([PostureAlertTracker]). 경고 = 테두리, 흑백 = 휴대폰 기본 흑백.
+     * 효과가 꺼져 있으면 항상 [AlertLevel.NONE]. 가림 중에도 현재 자세를 따라 바뀐다.
+     */
+    val level: AlertLevel = AlertLevel.NONE
 )
 
 /**
@@ -37,8 +42,12 @@ class InterventionEffectController(
      * 가림 진행 시간을 따로 주지 않았을 때 쓰는 기본값(시험 화면용).
      * 실제로는 [onHoldCompleted]에 날짜가 붙은 목표 취침 시각까지 남은 시간([ObscureSchedule.durationMs])을 넘긴다.
      */
-    private val obscureFullDurationMs: Long = DEFAULT_OBSCURE_FULL_DURATION_MS
+    private val obscureFullDurationMs: Long = DEFAULT_OBSCURE_FULL_DURATION_MS,
+    /** [시험값] 단계식 경계(경고 15°/30°, 흑백 20°/40°, 0.5초 지연). */
+    alertConfig: AlertConfig = AlertConfig()
 ) {
+    private val alert = PostureAlertTracker(alertConfig)
+
     init {
         require(obscureFullDurationMs > 0) { "obscureFullDurationMs must be > 0" }
     }
@@ -101,12 +110,15 @@ class InterventionEffectController(
     /**
      * [PostureDeviation]으로 계산한 판정값(20 = 경계)을 반영한다. [onGravity] 대신 쓴다.
      * 좌우·위아래 기준과 회전 벡터(몸 기준)를 쓰려면 이 경로를 쓴다. null 처리 규칙은 [onGravity]와 같다.
+     * 단계식 알림도 여기서 함께 판정한다(null이면 단계를 바꾸지 않는다).
+     * @param nowMs 단계 판정의 0.5초 지연을 재는 단조 증가 시계 값. 이 호출들끼리만 비교한다.
      */
-    fun onDeviation(equivalentDegrees: Double?) {
+    fun onDeviation(equivalentDegrees: Double?, nowMs: Long) {
         if (!isApplying()) return
         val angle = equivalentDegrees?.takeIf { it.isFinite() } ?: return
         lastAngle = angle
         lastSaturation = SaturationCurve.saturationFor(angle, saturationConfig)
+        alert.update(angle / PostureDeviation.BOUNDARY_DEGREES, nowMs)
     }
 
     /**
@@ -152,7 +164,8 @@ class InterventionEffectController(
             stage = stage,
             angleDegrees = lastAngle,
             saturation = lastSaturation,
-            obscureProgress = progress
+            obscureProgress = progress,
+            level = alert.level
         )
     }
 
@@ -182,6 +195,7 @@ class InterventionEffectController(
     private fun clearPostureReading() {
         lastAngle = null
         lastSaturation = FULL_SATURATION
+        alert.reset()
     }
 
     companion object {
