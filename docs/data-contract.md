@@ -50,11 +50,12 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 
 - 별도 세션 테이블은 두지 않고 이벤트의 세션 ID로 구간을 복원한다. 사건별 의미는 5절을 따른다.
 - 분석 시도 번호는 최초 0, 재시도 1·2다. 실패 원인과 시도 횟수를 서버에서 확인할 수 있어야 한다. 성공 시 참여자 행의 재시도 횟수는 0으로 초기화하지만 시도 이력은 남긴다.
+- 분석 이력의 기준은 `analysis_attempts`다. 참여자 행의 분석 컬럼은 앱 조회용 요약이며 워커 RPC가 시도 이력과 같은 트랜잭션에서 갱신한다. 단계 변경·분석 실패는 이벤트로 기록하지 않는다.
 
 ## 4. 분석 적재 경계
 
 - `MEASUREMENT_UPLOAD_COMPLETED`는 5일 측정 기간의 모든 선행 샘플 업로드가 확인된 뒤 전송한다. 분석 워커는 이 사건이 확인된 참여자를 처리한다.
-- 후보를 하나 이상 얻은 경우에만 워커 전용 `complete_analysis`로 후보 저장과 `INTERVENING` 전환을 한 트랜잭션에서 완료한다. 성공 후 자동 재분석이나 후보 교체는 하지 않는다. 실패·재시도의 상태 전이는 [시스템 구조와 상태 전이](architecture.md#51-실험-단계-supabase-저장-analysisworker-변경)를 따른다.
+- 워커는 분석 전에 `start_analysis`로 시도를 기록하고 `ANALYZING`으로 전환한다. 후보를 하나 이상 얻은 경우에만 `complete_analysis`로 후보 저장과 `INTERVENING` 전환을 한 트랜잭션에서 완료하고, 실패·후보 0개는 `fail_analysis`로 시도 마감과 `FAILED` 전환을 함께 처리한다. 성공 후 자동 재분석이나 후보 교체는 하지 않는다. 실패·재시도의 상태 전이는 [시스템 구조와 상태 전이](architecture.md#51-실험-단계-supabase-저장-analysisworker-변경)를 따른다.
 
 ## 5. 이벤트 카탈로그
 
@@ -80,8 +81,6 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 | SCREEN\_TURNED\_OFF | 스마트폰 화면이 꺼질 때 | `{}` | 변경 시각은`occurred_at` |
 | TIMING\_INTERRUPTED | 재부팅으로 지속 시간 판정 초기화 | `reason`: `DEVICE_REBOOT`; `interrupted_timer_type`: `POSTURE_HOLD` / `SCREEN_OFF` | 중단 시각은`occurred_at` |
 | UPLOAD\_FAILED | 전송 실패 | `error_code`: 문자열; `retry_count`: 0 이상 정수 | 위치 정보·자유 입력은 기록하지 않음 |
-| EXPERIMENT\_PHASE\_CHANGED | 워커가 단계 변경 | `from_phase`, `to_phase`: SQL의 `experiment_phase` 값 | 세션과 무관하므로`session_id = NULL` |
-| ANALYSIS\_FAILED | 워커 분석 실패 | `error_code`: 문자열; `retry_number`: 0~2 정수 | 세션과 무관하므로`session_id = NULL` |
 
 - 서버 이벤트에는 위치 판정값이나 지오펜스 출입 시각을 기록하지 않는다. 샘플과 이벤트 `payload`에 불필요한 디버그 메시지나 사용자 자유 입력을 포함하지 않는다.
 
@@ -123,7 +122,7 @@ Android 로컬 저장에는 Room을, 기본 서버 적재 경로에는 Supabase 
 | `getExperiment` / `getCandidates` | `GET /participants` / `GET /posture_candidates` |
 | `selectCandidate` | `POST /rpc/select_posture_candidate` |
 
-워커 전용 `complete_analysis`는 `POST /rpc/complete_analysis`로 호출하며 Android의 `ExperimentApi`에는 포함하지 않는다.
+워커 전용 `start_analysis`·`complete_analysis`·`fail_analysis`는 `POST /rpc/<함수명>`으로 호출하며 Android의 `ExperimentApi`에는 포함하지 않는다.
 
 1. 필수 시각·로컬 집 위치 설정 뒤 참여자를 등록한다. 중복 ID 오류(`409`/`23505`)에는 다른 ID를 입력하도록 안내한다. 성공 후 `start_measurement`를 호출하고 반환된 서버 시작 시각을 저장한다. 재호출해도 시각은 바뀌지 않는다.
 2. 샘플은 `sensor_samples`에, 이벤트는 `intervention_events`에 insert한다. `SensorSampleUpload.gravity`의 세 값을 DB의 `gravity_x/y/z`에 펼쳐 보내고 서버가 부여하는 `received_at`은 보내지 않는다. 서버에서 확인된 UUID만 로컬 전송 완료로 표시한다.
