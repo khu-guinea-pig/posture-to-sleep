@@ -157,7 +157,7 @@ Prefer: resolution=ignore-duplicates, return=representation
 ```json
 201
 [{"sample_id": "00000000-0000-4000-8000-00000000000e", "participant_id": "p1", "session_id": null,
-  "occurred_at": "2026-11-27T16:00:00+00:00", "received_at": "2026-11-28T07:41:46.489792+00:00",
+  "occurred_at": "2026-11-27T16:00:00+00:00", "received_at": "2026-11-28T14:03:14.765595+00:00",
   "gravity_x": 0.1, "gravity_y": 0.2, "gravity_z": 9.8, "illuminance_lux": 3.5,
   "collection_phase": "MEASURING", "schema_version": 1, "bed_state": "IN_BED"}]
 ```
@@ -171,8 +171,8 @@ apikey: <publishable key>
 
 ```json
 200
-[{"sample_id": "00000000-0000-4000-8000-00000000000a", …, "received_at": "2026-11-28T07:41:45.282908+00:00"},
- {"sample_id": "00000000-0000-4000-8000-00000000000b", …, "received_at": "2026-11-28T07:41:45.299315+00:00"}]
+[{"sample_id": "00000000-0000-4000-8000-00000000000a", …, "received_at": "2026-11-28T14:03:14.72567+00:00"},
+ {"sample_id": "00000000-0000-4000-8000-00000000000b", …, "received_at": "2026-11-28T14:03:14.72567+00:00"}]
 ```
 
 **오류 응답.** 상태 코드와 `code` 값은 [Supabase 오류 코드](https://supabase.com/docs/guides/api/rest/postgrest-error-codes)를 참고한다.
