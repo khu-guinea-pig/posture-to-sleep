@@ -1,0 +1,128 @@
+"""측정 샘플을 군집화해 자세 후보를 만든다. I/O가 없는 순수 함수만 둔다.
+
+기준: ~/bedtime_position/hdbscan_end_posture_1128.ipynb 8절 구현안
+(실제 데이터 17밤 중 16밤이 노트북 결과와 10° 이내로 일치).
+"""
+
+from dataclasses import dataclass
+from datetime import date, time
+
+import numpy as np
+from sklearn.cluster import HDBSCAN
+
+ANALYSIS_VERSION = "0.1.0"
+"""analysis_attempts·posture_candidates에 기록할 분석 버전. 알고리즘이나 파라미터를 바꾸면 올린다."""
+
+DOWNSAMPLE_SEC = 10
+PRE_BEDTIME_SEC = 30 * 60
+END_WINDOW_SEC = 5 * 60
+KST_OFFSET = np.timedelta64(9, "h")  # Asia/Seoul은 서머타임이 없어 +9시간 고정
+MIN_CLUSTER_FRAC = 0.05  # min_cluster_size = 다운샘플한 점 개수의 5%
+MIN_SAMPLES = 10
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """자세 후보 하나. 필드는 posture_candidates 테이블의 열과 대응한다."""
+
+    representative_gravity_x: float
+    representative_gravity_y: float
+    representative_gravity_z: float
+    frequency: int
+    last_observed_on: date
+
+
+def _downsample(occurred_at: np.ndarray, gravity: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """10초 창마다 첫 샘플을 정규화해 쓴다. 평균은 자세 전환 창에서 가짜 중간 자세를 만들어 쓰지 않는다."""
+    order = np.argsort(occurred_at, kind="stable")
+    sec = occurred_at[order].astype("datetime64[s]").astype(np.int64)
+    _, first = np.unique(sec // DOWNSAMPLE_SEC, return_index=True)
+    g = gravity[order][first]
+    return occurred_at[order][first].astype("datetime64[s]"), g / np.linalg.norm(g, axis=1, keepdims=True)
+
+
+def _seconds_of_day(t: time) -> int:
+    return t.hour * 3600 + t.minute * 60 + t.second
+
+
+def _assign_nights(t_utc: np.ndarray, target_bedtime: time, wake_time: time) -> np.ndarray:
+    """각 점의 밤 날짜(datetime64[D]). 목표 취침 30분 전 ~ 기상 시각 밖이면 NaT."""
+    local = t_utc + KST_OFFSET
+    day = local.astype("datetime64[D]")
+    sod = (local - day).astype("timedelta64[s]").astype(np.int64)
+    start = (_seconds_of_day(target_bedtime) - PRE_BEDTIME_SEC) % 86400
+    wake = _seconds_of_day(wake_time)
+    night = np.full(len(t_utc), np.datetime64("NaT", "D"), dtype="datetime64[D]")
+    if start < wake:  # 구간이 자정을 넘지 않음 (예: 00:30 ~ 09:00)
+        m = (sod >= start) & (sod < wake)
+        night[m] = day[m]
+    else:  # 자정을 넘음: 자정 이후 부분은 전날 밤
+        m = sod >= start
+        night[m] = day[m]
+        m = sod < wake
+        night[m] = day[m] - np.timedelta64(1, "D")
+    return night
+
+
+def _end_postures(t: np.ndarray, labels: np.ndarray, night: np.ndarray) -> dict[date, int]:
+    """밤 날짜 → 입면 자세 군집. 마지막 5분이 전부 노이즈인 밤은 빠진다."""
+    picks = {}
+    for n in np.unique(night[~np.isnat(night)]):
+        idx = np.flatnonzero(night == n)
+        last = t[idx].max()
+        w = idx[(t[idx] > last - np.timedelta64(END_WINDOW_SEC, "s")) & (labels[idx] >= 0)]
+        if len(w) == 0:
+            continue
+        cs, counts = np.unique(labels[w], return_counts=True)
+        top = cs[counts == counts.max()]
+        picks[n.item()] = int(max(top, key=lambda c: t[w][labels[w] == c].max()))  # 동점이면 더 늦게 나타난 군집
+    return picks
+
+
+def cluster(
+    occurred_at: np.ndarray,
+    gravity: np.ndarray,
+    target_bedtime: time,
+    wake_time: time,
+) -> list[Candidate]:
+    """중력 벡터를 군집화해 자세 후보 목록을 반환한다.
+
+    Args:
+        occurred_at: shape (n,) UTC 기준 datetime64 배열(시간대 정보 없음)
+        gravity: shape (n, 3) 배열. 단위(m/s², g)는 정규화하므로 무관하다.
+        target_bedtime, wake_time: 참여자 설정 시각. 밤 단위를 나누는 데 쓴다.
+
+    Returns:
+        frequency, last_observed_on 내림차순으로 정렬한 후보 목록.
+        입면 자세로 뽑힌 군집이 없으면 빈 목록이며, 호출자가 fail_analysis로 처리한다.
+
+    절차:
+        1. 다운샘플링: 10초 창마다 첫 샘플을 정규화해 쓴다.
+        2. 군집화: 다운샘플한 전체 점을 `sklearn.cluster.HDBSCAN`으로 한 번에
+           군집화한다 (min_cluster_size = 점 개수의 5%, min_samples = 10).
+        3. 밤 나누기: Asia/Seoul 시각 기준 목표 취침 30분 전 ~ 기상 시각을 하나의
+           밤으로 보고 구간이 시작한 날짜를 그 밤의 날짜로 쓴다. 구간 밖 샘플은
+           군집화에는 쓰지만 어느 밤에도 넣지 않는다.
+        4. 입면 자세: 각 밤의 마지막 샘플 시각부터 5분 안에서 노이즈(-1)를 뺀
+           최빈 군집. 동점이면 더 늦게 나타난 군집. 전부 노이즈면 그 밤은 없다.
+        5. 후보: 입면 자세로 한 번이라도 뽑힌 군집만 후보로 만든다.
+           - frequency: 입면 자세로 뽑힌 밤의 수
+           - last_observed_on: 입면 자세로 뽑힌 마지막 밤의 날짜
+           - 대표 벡터: 군집 점들의 평균을 다시 정규화한 값
+    """
+    if len(occurred_at) == 0:
+        return []
+    t, X = _downsample(occurred_at, gravity)
+    labels = HDBSCAN(
+        min_cluster_size=max(2, round(MIN_CLUSTER_FRAC * len(X))),
+        min_samples=MIN_SAMPLES,
+        copy=True,
+    ).fit_predict(X)
+    picks = _end_postures(t, labels, _assign_nights(t, target_bedtime, wake_time))
+    out = []
+    for c in set(picks.values()):
+        v = X[labels == c].mean(0)
+        v /= np.linalg.norm(v)
+        days = [d for d, k in picks.items() if k == c]
+        out.append(Candidate(float(v[0]), float(v[1]), float(v[2]), len(days), max(days)))
+    return sorted(out, key=lambda c: (c.frequency, c.last_observed_on), reverse=True)
