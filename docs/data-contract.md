@@ -133,7 +133,7 @@ API 경로·오류 코드의 근거: [Supabase Data REST API](https://supabase.c
 
 ### 7.3 적재 요청·응답 예시
 
-아래 응답은 로컬 Supabase 스택(PostgREST v16.6)에 publishable key로 실제 요청해 얻었다. 키 오류만 운영 프로젝트 기준이다(로컬 게이트웨이는 키를 검증하지 않는다). 이벤트(`POST /intervention_events`)도 키 이름만 다르고 같은 규칙을 따른다.
+아래 응답은 로컬 Supabase 스택(PostgREST v16.6)에 publishable key로 실제 요청해 얻었다. 이벤트(`POST /intervention_events`)도 키 이름만 다르고 같은 규칙을 따른다.
 
 **요청.** 배치는 최대 100개이며, 모든 객체가 같은 키를 가져야 한다. 값이 없는 필드도 키를 빼지 않고 `null`로 보낸다.
 
@@ -174,23 +174,7 @@ apikey: <publishable key>
  {"sample_id": "00000000-0000-4000-8000-00000000000b", …, "received_at": "2026-11-28T07:41:45.299315+00:00"}]
 ```
 
-**일반 오류.** 배치 중 한 행이라도 오류면 배치 전체가 적재되지 않는다. 본문의 `code`로 원인을 구분하며, `409`라도 `23505`(중복)가 아니라 `23503`(외래 키)일 수 있다.
-
-| 원인 | 상태 | `code` | 처리 |
-| --- | --- | --- | --- |
-| 등록되지 않은 `participant_id` | `409` | `23503` | 재전송해도 같은 결과. 실패로 기록하고 참여자 등록 상태 확인 |
-| 잘못된 enum 값 | `400` | `22P02` | 데이터 오류로 기록 |
-| 필수 필드 `null` | `400` | `23502` | 데이터 오류로 기록 |
-| 객체마다 키가 다름 | `400` | `PGRST102` | 모든 키를 채워 다시 구성 |
-| API 키 누락·오류 | `401` | 없음 | 설정 오류로 기록 |
-| 네트워크 오류·`5xx` | — | — | 원래 UUID로 재시도 |
-
-```json
-409 {"code": "23503", "details": "Key (participant_id)=(nobody) is not present in table \"participants\".", "hint": null,
-     "message": "insert or update on table \"sensor_samples\" violates foreign key constraint \"sensor_samples_participant_id_fkey\""}
-400 {"code": "PGRST102", "details": null, "hint": null, "message": "All object keys must match"}
-401 {"message": "No API key found in request", "hint": "No `apikey` request header or url param was found."}
-```
+**오류 응답.** 상태 코드와 `code` 값은 [Supabase 오류 코드](https://supabase.com/docs/guides/api/rest/postgrest-error-codes)를 참고한다.
 
 ## 8. 개인정보와 접근 경계
 
