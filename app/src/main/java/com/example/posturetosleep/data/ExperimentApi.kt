@@ -1,5 +1,6 @@
 package com.example.posturetosleep.data
 
+import com.example.posturetosleep.core.BedState
 import com.example.posturetosleep.core.ExperimentPhase
 import com.example.posturetosleep.core.GravityVector
 
@@ -14,6 +15,7 @@ data class SensorSampleUpload(
     val gravity: GravityVector,
     val illuminanceLux: Double?,
     val collectionPhase: CollectionPhase,
+    val bedState: BedState,
     val schemaVersion: Int = 1
 )
 
