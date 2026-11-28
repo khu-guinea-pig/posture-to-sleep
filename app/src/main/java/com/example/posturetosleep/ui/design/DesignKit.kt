@@ -68,11 +68,25 @@ object DesignKit {
         setPadding(side, 0, side, dp(context, DesignTokens.Space.SECTION))
     }
 
-    /** 스크롤되는 화면. [background]는 바탕색(밤 화면은 [Palette.NIGHT]). */
+    /**
+     * 스크롤되는 화면. [background]는 바탕색(밤 화면은 [Palette.NIGHT]).
+     * 상태 바·내비게이션 바 높이만큼 안쪽 여백을 둔다(Android 15+는 앱이 화면 끝까지 그려서, 이게 없으면
+     * 맨 아래 버튼이 내비게이션 바에 가린다 — 2단계 실기기 확인). 화면에서 `fitsSystemWindows`는 따로 켜지 않는다.
+     */
     fun scrollPage(context: Context, content: View, background: Int = Palette.BACKGROUND) = ScrollView(context).apply {
         setBackgroundColor(background)
         isFillViewport = true
         addView(content)
+        setOnApplyWindowInsetsListener { v, insets ->
+            val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        // 화면을 갈아 끼우는 틀(온보딩 등) 안에 나중에 붙으면 여백 정보를 받지 못하므로, 붙을 때 다시 요청한다.
+        addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = v.requestApplyInsets()
+            override fun onViewDetachedFromWindow(v: View) = Unit
+        })
     }
 
     // ── 버튼 ──────────────────────────────────────────────

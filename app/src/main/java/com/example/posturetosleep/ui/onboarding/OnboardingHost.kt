@@ -1,0 +1,107 @@
+package com.example.posturetosleep.ui.onboarding
+
+import android.content.Context
+import android.view.View
+import android.widget.FrameLayout
+import com.example.posturetosleep.ui.nav.AppNavigator
+import com.example.posturetosleep.ui.nav.AppRoute
+import com.example.posturetosleep.ui.settings.BedtimeSettingsScreen
+import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
+
+/**
+ * 온보딩 틀(2단계). 순서: Splash → Consent → ParticipantId → SleepSchedule → Permissions → (등록).
+ * - 화면 이동은 [AppNavigator], 화면 View는 경로가 바뀔 때마다 새로 만든다(상태는 저장소에 있음).
+ * - 스플래시 뒤: 이미 온보딩을 마쳤으면 바로 [onComplete], 아니면 아직 끝내지 않은 첫 화면부터.
+ * - 권한 화면의 계속하기 → [registrar]로 등록 시도. 결과:
+ *   연결 전([RegistrationStatus.NotConnected]) 또는 성공 → 완료, 중복 ID → ID 화면으로(빨간 안내), 실패 → 권한 화면에 안내.
+ * - 저장은 기존 메모리 저장소(앱을 다시 켜면 초기화 — 알려진 한계). 화면 회전 보존은 7단계.
+ */
+class OnboardingHost(
+    private val context: Context,
+    private val bedtimeStore: BedtimeSettingsStore,
+    private val store: OnboardingStore,
+    private val registrar: ParticipantRegistrar,
+    private val permissions: PermissionStatusSource,
+    /** 온보딩 완료. 등록 결과(연결 전·성공)를 함께 넘긴다. */
+    private val onComplete: (RegistrationStatus) -> Unit
+) {
+    private val navigator = AppNavigator(AppRoute.Splash)
+    private var registering = false
+    /** 등록 실패 안내(권한 화면에 표시). */
+    private var registrationError: String? = null
+
+    val root: FrameLayout = FrameLayout(context)
+
+    init {
+        navigator.listener = { show(it) }
+        show(navigator.current)
+    }
+
+    /** 시스템 뒤로 가기. 처리했으면 true, 첫 화면이면 false(앱이 종료 여부를 정함). */
+    fun handleBack(): Boolean {
+        if (navigator.current == AppRoute.Splash) return true // 스플래시 중에는 무시
+        return navigator.back()
+    }
+
+    private fun show(route: AppRoute) {
+        val view = when (route) {
+            AppRoute.Splash -> SplashScreen(context) { afterSplash() }.root
+            AppRoute.Consent -> ConsentScreen(context) {
+                store.save(store.load().copy(consentAccepted = true))
+                navigator.push(AppRoute.ParticipantId)
+            }.root
+            AppRoute.ParticipantId -> {
+                val p = store.load()
+                ParticipantIdScreen(
+                    context, p.participantId, OnboardingFlow.stepOf(route),
+                    duplicateMessage = if (p.registration == RegistrationStatus.DuplicateId)
+                        "이미 사용 중인 ID예요. 다른 ID를 입력해 주세요." else null,
+                    onBack = { navigator.back() }
+                ) { id ->
+                    store.save(OnboardingFlow.withParticipantId(store.load(), id))
+                    navigator.push(AppRoute.SleepSchedule)
+                }.root
+            }
+            AppRoute.SleepSchedule -> BedtimeSettingsScreen(
+                context, bedtimeStore, onboarding = true,
+                step = OnboardingFlow.stepOf(route),
+                onBack = { navigator.back() }
+            ) { navigator.push(AppRoute.Permissions) }.root
+            AppRoute.Permissions -> PermissionsScreen(
+                context, permissions, OnboardingFlow.stepOf(route), registrationError,
+                onBack = { navigator.back() }
+            ) { register() }.root
+            else -> return // 온보딩 밖 경로는 다루지 않는다
+        }
+        root.removeAllViews()
+        root.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+    }
+
+    private fun afterSplash() {
+        val next = OnboardingFlow.firstIncomplete(store.load(), bedtimeStore.load())
+        if (next == null) onComplete(store.load().registration) else navigator.replace(next)
+    }
+
+    private fun register() {
+        if (registering) return
+        val p = store.load()
+        val id = p.participantId ?: run { navigator.push(AppRoute.ParticipantId); return }
+        registering = true
+        registrar.register(id, bedtimeStore.load()) { result ->
+            registering = false
+            val (next, route) = OnboardingFlow.afterRegistration(store.load(), result)
+            store.save(next)
+            registrationError = (result as? RegistrationStatus.Failed)?.let { "등록하지 못했어요: ${it.reason}. 다시 시도해 주세요." }
+            when (route) {
+                null -> onComplete(result)
+                AppRoute.ParticipantId -> {
+                    // 기록을 지우지 않고 ID 화면까지 되돌아간다(없으면 새로 연다)
+                    while (navigator.current != AppRoute.ParticipantId && navigator.back()) Unit
+                    if (navigator.current != AppRoute.ParticipantId) navigator.push(AppRoute.ParticipantId)
+                    else show(AppRoute.ParticipantId) // 중복 안내를 띄우려고 다시 그림
+                }
+                else -> show(navigator.current) // 실패 안내와 함께 권한 화면 다시 그림
+            }
+        }
+    }
+}

@@ -1,12 +1,11 @@
 package com.example.posturetosleep.ui.settings
 
 import android.content.Context
-import android.graphics.Color
 import android.view.View
-import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import com.example.posturetosleep.ui.design.DesignKit
+import com.example.posturetosleep.ui.design.DesignTokens
+import com.example.posturetosleep.ui.design.DesignTokens.Palette
 import java.time.DayOfWeek
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -14,18 +13,25 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * 목표 취침·기상 시각 입력 화면(B).
- * - [onboarding] = true: 최초 실행. 두 시각을 모두 넣어야 완료할 수 있다(기본값 없음).
+ * 목표 취침·기상 시각 입력 화면(B, 레퍼런스 4번 "수면 일정").
+ * - [onboarding] = true: 최초 실행. 두 시각을 모두 넣어야 완료할 수 있다(기본값 없음, US-01).
  * - [onboarding] = false: 설정 화면. 저장한 값을 불러와 수정한다.
  * 요일별 목표 취침 시각은 선택 입력이며 비워 두면 공통 시각을 쓴다(B 로컬, 서버에 보내지 않음).
+ * 레퍼런스의 요일별 켜기/끄기 토글은 문서(US-01)와 맞지 않아 넣지 않는다(11-29 결정).
+ *
+ * 2단계(11-29): 모양만 새 디자인으로 바꿨다. 모델·검증·저장([BedtimeSettings], [store])과 입력 동작은 그대로다.
  */
 class BedtimeSettingsScreen(
     private val context: Context,
     private val store: BedtimeSettingsStore,
     private val onboarding: Boolean,
     private val clock: () -> ZonedDateTime = { ZonedDateTime.now(SleepWindows.ZONE) },
-    /** 설정 화면에서 저장하지 않고 나갈 때(취소 버튼). */
+    /** 설정 화면에서 저장하지 않고 나갈 때(뒤로). */
     private val onCancel: () -> Unit = {},
+    /** 온보딩 진행 표시(예: 3 / 5). 없으면 숨김. */
+    private val step: Pair<Int, Int>? = null,
+    /** 온보딩에서 이전 화면으로(상단 ‹). null이면 설정 화면은 [onCancel], 온보딩은 숨김. */
+    private val onBack: (() -> Unit)? = null,
     private val onDone: (BedtimeSettings) -> Unit
 ) {
     private var draft = store.load()
@@ -39,33 +45,49 @@ class BedtimeSettingsScreen(
             onClear = { draft = draft.withWeekday(day, null); render() },
             display = BedtimeSettings::formatBedtime) { draft = draft.withWeekday(day, it); render() }
     }
-    private val errors = text("").apply { setTextColor(Color.rgb(179, 38, 30)) }
-    private val preview = text("")
-    private val saveButton = button(if (onboarding) "완료" else "저장") { save() }
-
-    val root: View = ScrollView(context).apply {
-        fitsSystemWindows = true
-        addView(LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(32, 40, 32, 48)
-            addView(title(if (onboarding) "목표 취침·기상 시각을 정해 주세요" else "취침·기상 시각 설정"))
-            addView(text("두 시각 모두 필수입니다. 기상 시각이 자정을 넘어도 하나의 취침 구간으로 판단합니다. " +
-                "변경하면 다음 취침 판단부터 적용됩니다."))
-            addView(bedtimeField.view)
-            addView(wakeField.view)
-
-            addView(title("요일별 목표 취침 시각 (선택)"))
-            addView(text("비워 두면 위의 공통 시각을 씁니다. 요일은 그날 밤 기준이고, 00:00~11:59는 " +
-                "다음 날 새벽으로 계산해요. 예: 금요일 02:00 → 토요일 새벽 2시. 이 값은 이 기기에만 저장돼요."))
-            for (day in DayOfWeek.entries) addView(dayFields.getValue(day).view)
-            addView(preview)
-            addView(errors)
-            addView(saveButton)
-            if (!onboarding) addView(button("취소 (뒤로 가기)") { onCancel() })
-        })
+    private val dial = SleepDialView(context)
+    private val errors = DesignKit.text(context, "", DesignTokens.Type.CAPTION, Palette.DANGER).apply {
+        setPadding(0, DesignTokens.dp(context, 8f), 0, 0)
     }
+    private val preview = DesignKit.text(context, "", DesignTokens.Type.CAPTION, Palette.SUBTEXT).apply {
+        setPadding(0, DesignTokens.dp(context, 8f), 0, 0)
+    }
+    private val saveButton = DesignKit.primaryButton(context, "저장하기") { save() }
+
+    val root: View
 
     init {
+        val c = context
+        val back: (() -> Unit)? = onBack ?: if (!onboarding) onCancel else null
+        val page = DesignKit.page(c).apply {
+            addView(DesignKit.topBar(c, back, step))
+            addView(DesignKit.screenTitle(c, "수면 일정",
+                "목표 취침 시각과 기상 시각을 정해 주세요. 두 시각 모두 필수이며, 기상이 자정을 넘어도 하나의 취침 구간으로 판단해요."))
+
+            addView(DesignKit.card(c).apply {
+                addView(dial)
+                addView(bedtimeField.view)
+                addView(DesignKit.divider(c))
+                addView(wakeField.view)
+            }, DesignKit.cardParams(c))
+
+            addView(DesignKit.sectionTitle(c, "요일별 목표 취침 시각 (선택)"))
+            addView(DesignKit.text(c, "비워 두면 위의 공통 시각을 써요. 요일은 그날 밤 기준이고, 00:00~11:59는 다음 날 새벽으로 " +
+                "계산해요. 예: 금요일 02:00 → 토요일 새벽 2시. 이 값은 이 기기에만 저장돼요.", DesignTokens.Type.CAPTION, Palette.SUBTEXT).apply {
+                setPadding(0, 0, 0, DesignTokens.dp(c, 10f))
+            })
+            addView(DesignKit.card(c).apply {
+                DayOfWeek.entries.forEachIndexed { i, day ->
+                    if (i > 0) addView(DesignKit.divider(c))
+                    addView(dayFields.getValue(day).view)
+                }
+            }, DesignKit.cardParams(c))
+
+            addView(preview)
+            addView(errors)
+            addView(saveButton, DesignKit.buttonParams(c, DesignTokens.Space.SECTION))
+        }
+        root = DesignKit.scrollPage(c, page)
         render()
     }
 
@@ -73,34 +95,19 @@ class BedtimeSettingsScreen(
         bedtimeField.show(draft.commonBedtime)
         wakeField.show(draft.wakeTime)
         for ((day, field) in dayFields) field.show(draft.weekdayBedtimes[day])
+        dial.show(draft.commonBedtime, draft.wakeTime)
         val problems = draft.validate()
         errors.text = problems.joinToString("\n")
-        saveButton.isEnabled = problems.isEmpty()
+        errors.visibility = if (problems.isEmpty()) View.GONE else View.VISIBLE
+        DesignKit.setEnabledStyle(saveButton, problems.isEmpty())
         preview.text = if (problems.isEmpty()) describeNext(draft, clock()) else ""
+        preview.visibility = if (preview.text.isNullOrEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun save() {
         if (!draft.isComplete) return
         store.save(draft)
         onDone(draft)
-    }
-
-    private fun title(value: String) = TextView(context).apply {
-        text = value
-        textSize = 19f
-        setPadding(0, 28, 0, 8)
-    }
-
-    private fun text(value: String) = TextView(context).apply {
-        text = value
-        textSize = 15f
-        setPadding(0, 8, 0, 8)
-    }
-
-    private fun button(label: String, onClick: () -> Unit) = Button(context).apply {
-        text = label
-        isAllCaps = false
-        setOnClickListener { onClick() }
     }
 
     companion object {
