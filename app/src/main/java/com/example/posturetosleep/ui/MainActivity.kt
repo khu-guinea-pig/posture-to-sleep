@@ -9,7 +9,8 @@ import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import com.example.posturetosleep.ui.home.ParticipantNavigator
-import com.example.posturetosleep.ui.home.ParticipantShell
+import com.example.posturetosleep.ui.main.MainShell
+import com.example.posturetosleep.ui.main.NotConnectedTargetPosture
 import com.example.posturetosleep.ui.intervention.InterventionFlowScreen
 import com.example.posturetosleep.ui.intervention.PostureTestScreen
 import com.example.posturetosleep.ui.intervention.SystemGrayscaleOutput
@@ -75,7 +76,7 @@ class MainActivity : Activity() {
             return
         }
         if (onboarding?.handleBack() == true) return // 온보딩 안에서 이전 단계로
-        if (shell?.handleBack() == true) return // '내 프로필' → '홈'
+        if (shell?.handleBack() == true) return // 기록·설정 탭 → 홈
         // 첫 화면: 두 번 눌러야 종료
         val now = SystemClock.elapsedRealtime()
         if (now - lastBackAtMs <= EXIT_WINDOW_MS) {
@@ -107,11 +108,12 @@ class MainActivity : Activity() {
             showRoot(shell().root)
         }.also { onboarding = it }.root
 
-    /** 참여자 홈(홈·내 프로필 탭). 첫 화면으로 쓴다. */
-    private var shell: ParticipantShell? = null
+    /** 참여자 화면(홈·기록·설정 탭, 3단계). 첫 화면으로 쓴다. */
+    private var shell: MainShell? = null
 
-    private fun shell(): ParticipantShell =
-        ParticipantShell(this, store, OnboardingParticipantInfo(onboardingStore), navigator).also { shell = it }
+    private fun shell(): MainShell =
+        MainShell(this, store, OnboardingParticipantInfo(onboardingStore), NotConnectedPermissions(this),
+            NotConnectedTargetPosture, navigator).also { shell = it }
 
     private val navigator = object : ParticipantNavigator {
         override fun open(view: View) = this@MainActivity.open(view)

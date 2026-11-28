@@ -22,6 +22,8 @@ class PermissionsScreen(
     private val step: Pair<Int, Int>?,
     private val errorMessage: String?,
     private val onBack: (() -> Unit)?,
+    /** 아래 버튼 글자. 온보딩은 "계속하기", 설정에서 볼 때는 "확인"(3단계). */
+    private val buttonLabel: String = "계속하기",
     private val onContinue: () -> Unit
 ) {
     private val c = context
@@ -41,7 +43,7 @@ class PermissionsScreen(
                 })
             }
             addView(View(c), LinearLayout.LayoutParams(1, 0, 1f))
-            addView(DesignKit.primaryButton(c, "계속하기") { onContinue() }, DesignKit.buttonParams(c, DesignTokens.Space.SECTION))
+            addView(DesignKit.primaryButton(c, buttonLabel) { onContinue() }, DesignKit.buttonParams(c, DesignTokens.Space.SECTION))
         }
         root = DesignKit.scrollPage(c, page)
         render()
