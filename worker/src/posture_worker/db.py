@@ -9,69 +9,105 @@ from uuid import UUID
 
 import numpy as np
 import psycopg
+from psycopg.types.json import Jsonb
 
 from posture_worker.clustering import Candidate
 
+FETCH_ROWS = 10_000
+MAX_ATTEMPTS = 3
+
 
 def connect(dsn: str) -> psycopg.Connection:
-    """Supavisor session pooler에 연결한다.
+    """Supavisor session pooler에 autocommit으로 연결한다.
 
-    서버 측 커서를 써야 하므로 transaction pooler(6543)가 아니라
-    session pooler(5432)의 접속 문자열을 받는다.
-    RPC는 각자 트랜잭션 안에서 끝나야 하므로 autocommit으로 열거나
-    호출마다 commit한다.
+    서버 측 커서를 써야 하므로 transaction pooler(6543)가 아니라 session
+    pooler(5432)의 접속 문자열을 받는다. RPC는 함수 하나가 한 트랜잭션이므로
+    autocommit으로 충분하고, 샘플 조회만 명시적 트랜잭션을 연다.
     """
-    raise NotImplementedError
+    return psycopg.connect(dsn, autocommit=True)
 
 
 def find_targets(conn: psycopg.Connection) -> list[str]:
-    """분석을 시도할 참여자 ID 목록을 반환한다.
+    """분석을 시도할 참여자 ID 목록 (docs/architecture.md §4-3, §5.1).
 
-    대상 (docs/architecture.md §4-3, §5.1):
-        - experiment_phase = 'MEASURING'이고 intervention_events에
-          MEASUREMENT_UPLOAD_COMPLETED가 있는 참여자
-        - experiment_phase = 'ANALYZING'인 참여자 (이전 실행이 중단된 경우)
-        - experiment_phase = 'FAILED'이고 analysis_attempts 누적 시도가 3회 미만인 참여자
+    - MEASURING이고 MEASUREMENT_UPLOAD_COMPLETED가 있는 참여자
+    - ANALYZING인 참여자 (이전 실행이 중단된 경우)
+    - FAILED이고 누적 시도가 3회 미만인 참여자
 
-    최종 판정은 `start_analysis`가 다시 하므로, 여기서 조건이 조금 넓어도
-    안전하다. 반환 순서는 처리 순서가 된다.
+    최종 판정은 `start_analysis`가 다시 하므로 여기 조건이 조금 넓어도 안전하다.
     """
-    raise NotImplementedError
+    rows = conn.execute(
+        """
+        select p.participant_id
+          from public.participants p
+         where (p.experiment_phase = 'MEASURING'
+                and exists (select 1
+                              from public.intervention_events e
+                             where e.participant_id = p.participant_id
+                               and e.event_type = 'MEASUREMENT_UPLOAD_COMPLETED'))
+            or p.experiment_phase = 'ANALYZING'
+            or (p.experiment_phase = 'FAILED'
+                and (select count(*)
+                       from public.analysis_attempts a
+                      where a.participant_id = p.participant_id) < %s)
+         order by p.participant_id
+        """,
+        (MAX_ATTEMPTS,),
+    ).fetchall()
+    return [r[0] for r in rows]
 
 
 def start_analysis(conn: psycopg.Connection, participant_id: str) -> UUID | None:
-    """`SELECT public.start_analysis(%s)`를 호출해 새 시도를 연다.
-
-    Returns:
-        새 attempt_id. 재시도 한도에 도달했으면 None.
+    """새 시도를 열고 attempt_id를 반환한다. 재시도 한도에 도달했으면 None.
 
     Raises:
         psycopg.Error: 참여자 없음, 이미 INTERVENING, 업로드 완료 이벤트 없음.
     """
-    raise NotImplementedError
+    return conn.execute("select public.start_analysis(%s)", (participant_id,)).fetchone()[0]
 
 
 def load_samples(conn: psycopg.Connection, participant_id: str) -> tuple[np.ndarray, np.ndarray]:
-    """참여자의 측정 샘플을 numpy 배열로 읽는다.
+    """참여자의 측정 샘플 중 침대 안 샘플을 numpy 배열로 읽는다.
 
     Returns:
         (occurred_at, gravity)
-            occurred_at: shape (n,) UTC 기준 datetime64 배열(시간대 정보 없음).
-                psycopg가 돌려주는 tz-aware datetime을 UTC로 바꾼 뒤 tz를 뗀다.
+            occurred_at: shape (n,) UTC 기준 datetime64[ms] 배열(시간대 정보 없음), 시간순
             gravity: shape (n, 3) float64 배열, 열 순서는 x, y, z
 
-    - `collection_phase = 'MEASURING' and bed_state = 'IN_BED'`인 샘플만 읽는다.
-      `bed_state`는 `public.bed_state` enum(IN_BED / OUT_OF_BED / UNKNOWN)이며
-      NOT NULL이다.
-    - `fetchall()`로 한꺼번에 받지 말고 서버 측 커서(itersize)나 COPY로
-      스트리밍하면서 배열에 채운다. Pi의 가용 메모리는 약 2GB다.
+    `fetchall()` 대신 서버 측 커서로 FETCH_ROWS씩 받아 배열에 채운다.
+    시각은 epoch 밀리초로 받아 Python datetime 변환을 건너뛴다.
     """
-    raise NotImplementedError
+    times: list[np.ndarray] = []
+    gravs: list[np.ndarray] = []
+    with conn.transaction(), conn.cursor(name="load_samples") as cur:
+        cur.execute(
+            """
+            select (extract(epoch from occurred_at) * 1000)::bigint,
+                   gravity_x, gravity_y, gravity_z
+              from public.sensor_samples
+             where participant_id = %s
+               and collection_phase = 'MEASURING'
+               and bed_state = 'IN_BED'
+             order by occurred_at
+            """,
+            (participant_id,),
+        )
+        while rows := cur.fetchmany(FETCH_ROWS):
+            a = np.asarray(rows, dtype=np.float64)
+            times.append(a[:, 0].astype(np.int64))
+            gravs.append(a[:, 1:4])
+    if not times:
+        return np.array([], dtype="datetime64[ms]"), np.empty((0, 3))
+    return np.concatenate(times).astype("datetime64[ms]"), np.concatenate(gravs)
 
 
 def load_schedule(conn: psycopg.Connection, participant_id: str) -> tuple[time, time]:
     """participants의 (target_bedtime, wake_time)을 읽는다. 군집화의 밤 단위 구분에 쓴다."""
-    raise NotImplementedError
+    row = conn.execute(
+        "select target_bedtime, wake_time from public.participants where participant_id = %s",
+        (participant_id,),
+    ).fetchone()
+    return row[0], row[1]
 
 
 def complete_analysis(
@@ -81,13 +117,21 @@ def complete_analysis(
     analysis_version: str,
     candidates: list[Candidate],
 ) -> None:
-    """`public.complete_analysis`를 호출해 후보 저장과 INTERVENING 전환을 함께 끝낸다.
-
-    `candidates`를 p_candidates jsonb 배열로 직렬화한다. 각 원소의 키는
-    representative_gravity_x/y/z, frequency, last_observed_on(YYYY-MM-DD)이다.
-    빈 목록은 RPC가 거부하므로 호출 전에 걸러야 한다.
-    """
-    raise NotImplementedError
+    """후보 저장과 INTERVENING 전환을 한 트랜잭션으로 끝낸다. 빈 목록은 RPC가 거부한다."""
+    payload = [
+        {
+            "representative_gravity_x": c.representative_gravity_x,
+            "representative_gravity_y": c.representative_gravity_y,
+            "representative_gravity_z": c.representative_gravity_z,
+            "frequency": c.frequency,
+            "last_observed_on": c.last_observed_on.isoformat(),
+        }
+        for c in candidates
+    ]
+    conn.execute(
+        "select public.complete_analysis(%s, %s, %s, %s)",
+        (participant_id, attempt_id, analysis_version, Jsonb(payload)),
+    )
 
 
 def fail_analysis(
@@ -98,9 +142,8 @@ def fail_analysis(
     error_summary: str,
     analysis_version: str,
 ) -> None:
-    """`public.fail_analysis`를 호출해 시도를 FAILED로 마감한다.
-
-    재시도 여부는 다음 실행의 `start_analysis`가 판단하므로 여기서 다루지 않는다.
-    error_code 값 목록(예: NO_CANDIDATES, CLUSTERING_ERROR)은 구현하면서 정한다.
-    """
-    raise NotImplementedError
+    """시도를 FAILED로 마감한다. 재시도 여부는 다음 실행의 `start_analysis`가 판단한다."""
+    conn.execute(
+        "select public.fail_analysis(%s, %s, %s, %s, %s)",
+        (participant_id, attempt_id, error_code, error_summary, analysis_version),
+    )

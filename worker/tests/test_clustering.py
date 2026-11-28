@@ -3,8 +3,17 @@
 from datetime import date, time
 
 import numpy as np
+import pytest
 
-from posture_worker.clustering import KST_OFFSET, _assign_nights, _downsample, _end_postures, cluster
+from posture_worker.clustering import (
+    KST_OFFSET,
+    MIN_POINTS,
+    NotEnoughSamples,
+    _assign_nights,
+    _downsample,
+    _end_postures,
+    cluster,
+)
 
 B, W = time(23, 0), time(7, 0)
 
@@ -65,8 +74,13 @@ def test_downsample():
     assert np.allclose(Xd, [[1, 0, 0], [0, 1, 0], [0, 0, -1]])
 
 
-def test_empty_input():
-    assert cluster(np.array([], dtype="datetime64[ms]"), np.empty((0, 3)), B, W) == []
+def test_not_enough_samples():
+    with pytest.raises(NotEnoughSamples):
+        cluster(np.array([], dtype="datetime64[ms]"), np.empty((0, 3)), B, W)
+    # 1 Hz로 10분 미만 → 다운샘플 후 MIN_POINTS 미만
+    t = utc("2026-11-20T23:00") + np.arange((MIN_POINTS - 1) * 10).astype("timedelta64[s]")
+    with pytest.raises(NotEnoughSamples):
+        cluster(t, np.tile([0.0, 0.0, 9.8], (len(t), 1)), B, W)
 
 
 def test_cluster_synthetic_three_nights():

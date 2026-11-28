@@ -1,0 +1,132 @@
+"""db.py의 SQL·RPC 호출을 실제 Postgres에 마이그레이션을 적용해 검증한다.
+
+TEST_DATABASE_URL(비어 있는 테스트 DB)이 없으면 건너뛴다. 테스트마다 public
+스키마를 지우고 supabase/migrations를 다시 적용한다.
+"""
+
+import os
+from datetime import date, time
+from pathlib import Path
+from uuid import uuid4
+
+import numpy as np
+import psycopg
+import pytest
+
+from posture_worker import db
+from posture_worker.clustering import Candidate
+
+DSN = os.environ.get("TEST_DATABASE_URL")
+pytestmark = pytest.mark.skipif(not DSN, reason="TEST_DATABASE_URL not set")
+MIGRATIONS = sorted((Path(__file__).resolve().parents[2] / "supabase" / "migrations").glob("*.sql"))
+
+
+@pytest.fixture
+def conn():
+    c = db.connect(DSN)
+    c.execute("drop schema if exists public cascade; create schema public")
+    for role in ("anon", "authenticated", "service_role"):
+        c.execute(f"do $$ begin create role {role} nologin; exception when duplicate_object then null; end $$")
+    for f in MIGRATIONS:
+        c.execute(f.read_text())
+    # bed_state 마이그레이션이 들어오기 전까지 테스트에서 직접 추가한다.
+    c.execute("""
+        do $$ begin
+          if not exists (select 1 from information_schema.columns
+                          where table_name = 'sensor_samples' and column_name = 'bed_state') then
+            create type public.bed_state as enum ('IN_BED', 'OUT_OF_BED', 'UNKNOWN');
+            alter table public.sensor_samples add column bed_state public.bed_state not null;
+          end if;
+        end $$""")
+    yield c
+    c.close()
+
+
+def add_participant(c, pid, phase="MEASURING"):
+    c.execute("insert into public.participants (participant_id, target_bedtime, wake_time, experiment_phase) "
+              "values (%s, '23:00', '07:00', %s)", (pid, phase))
+
+
+def add_upload_completed(c, pid):
+    c.execute("insert into public.intervention_events (event_id, participant_id, event_type, occurred_at) "
+              "values (%s, %s, 'MEASUREMENT_UPLOAD_COMPLETED', now())", (uuid4(), pid))
+
+
+def add_sample(c, pid, at, g, bed="IN_BED", phase="MEASURING"):
+    c.execute("insert into public.sensor_samples (sample_id, participant_id, occurred_at, gravity_x, gravity_y, "
+              "gravity_z, collection_phase, bed_state) values (%s, %s, %s, %s, %s, %s, %s, %s)",
+              (uuid4(), pid, at, *g, phase, bed))
+
+
+def phase_of(c, pid):
+    return c.execute("select experiment_phase::text from public.participants where participant_id = %s",
+                     (pid,)).fetchone()[0]
+
+
+def test_find_targets(conn):
+    add_participant(conn, "measuring_done"); add_upload_completed(conn, "measuring_done")
+    add_participant(conn, "measuring_pending")
+    add_participant(conn, "analyzing", "ANALYZING")
+    add_participant(conn, "failed_retry", "FAILED")
+    add_participant(conn, "failed_exhausted", "FAILED")
+    for _ in range(3):
+        conn.execute("insert into public.analysis_attempts (participant_id, result) values ('failed_exhausted', 'FAILED')")
+    add_participant(conn, "intervening", "INTERVENING")
+    assert db.find_targets(conn) == ["analyzing", "failed_retry", "measuring_done"]
+
+
+def test_load_samples_filters_and_orders(conn):
+    add_participant(conn, "p")
+    add_sample(conn, "p", "2026-11-20T14:00:02Z", (0, 0, 9.8))
+    add_sample(conn, "p", "2026-11-20T23:00:01+09:00", (1, 2, 3))   # = 14:00:01Z, 먼저 와야 함
+    add_sample(conn, "p", "2026-11-20T14:00:03Z", (9, 9, 9), bed="OUT_OF_BED")
+    add_sample(conn, "p", "2026-11-20T14:00:04Z", (9, 9, 9), bed="UNKNOWN")
+    add_sample(conn, "p", "2026-11-20T14:00:05Z", (9, 9, 9), phase="INTERVENING")
+    t, g = db.load_samples(conn, "p")
+    assert t.dtype == np.dtype("datetime64[ms]")
+    assert list(t) == [np.datetime64("2026-11-20T14:00:01"), np.datetime64("2026-11-20T14:00:02")]
+    assert np.allclose(g, [[1, 2, 3], [0, 0, 9.8]])
+    t, g = db.load_samples(conn, "nobody")
+    assert len(t) == 0 and g.shape == (0, 3)
+
+
+def test_load_samples_streams_more_than_one_batch(conn, monkeypatch):
+    monkeypatch.setattr(db, "FETCH_ROWS", 3)
+    add_participant(conn, "p")
+    for i in range(7):
+        add_sample(conn, "p", f"2026-11-20T14:00:{i:02d}Z", (i, 0, 0))
+    _, g = db.load_samples(conn, "p")
+    assert list(g[:, 0]) == list(range(7))
+
+
+def test_load_schedule(conn):
+    add_participant(conn, "p")
+    assert db.load_schedule(conn, "p") == (time(23), time(7))
+
+
+def test_success_flow(conn):
+    add_participant(conn, "p"); add_upload_completed(conn, "p")
+    aid = db.start_analysis(conn, "p")
+    assert aid is not None and phase_of(conn, "p") == "ANALYZING"
+    db.complete_analysis(conn, "p", aid, "0.1.0", [Candidate(0.1, -0.9, 0.4, 2, date(2026, 11, 21))])
+    assert phase_of(conn, "p") == "INTERVENING"
+    row = conn.execute("select representative_gravity_y, frequency, last_observed_on from public.posture_candidates "
+                       "where participant_id = 'p'").fetchone()
+    assert row == (-0.9, 2, date(2026, 11, 21))
+
+
+def test_fail_then_retry_until_limit(conn):
+    add_participant(conn, "p"); add_upload_completed(conn, "p")
+    for _ in range(3):
+        aid = db.start_analysis(conn, "p")
+        assert aid is not None
+        db.fail_analysis(conn, "p", aid, "NO_CANDIDATES", "none", "0.1.0")
+        assert phase_of(conn, "p") == "FAILED"
+    assert db.start_analysis(conn, "p") is None
+    assert db.find_targets(conn) == []
+
+
+def test_start_rejects_without_upload_event(conn):
+    add_participant(conn, "p")
+    with pytest.raises(psycopg.Error):
+        db.start_analysis(conn, "p")

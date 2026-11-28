@@ -19,6 +19,11 @@ END_WINDOW_SEC = 5 * 60
 KST_OFFSET = np.timedelta64(9, "h")  # Asia/Seoul은 서머타임이 없어 +9시간 고정
 MIN_CLUSTER_FRAC = 0.05  # min_cluster_size = 다운샘플한 점 개수의 5%
 MIN_SAMPLES = 10
+MIN_POINTS = 60  # 다운샘플 후 최소 점 개수(10분 분량). 미만이면 NO_SAMPLES로 실패 처리한다.
+
+
+class NotEnoughSamples(Exception):
+    """다운샘플한 점이 MIN_POINTS보다 적어 군집화하지 않는다."""
 
 
 @dataclass(frozen=True)
@@ -96,6 +101,10 @@ def cluster(
         frequency, last_observed_on 내림차순으로 정렬한 후보 목록.
         입면 자세로 뽑힌 군집이 없으면 빈 목록이며, 호출자가 fail_analysis로 처리한다.
 
+    Raises:
+        NotEnoughSamples: 다운샘플한 점이 MIN_POINTS(10분 분량)보다 적을 때.
+            HDBSCAN은 점이 min_samples보다 적으면 오류를 내므로 그 전에 걸러낸다.
+
     절차:
         1. 다운샘플링: 10초 창마다 첫 샘플을 정규화해 쓴다.
         2. 군집화: 다운샘플한 전체 점을 `sklearn.cluster.HDBSCAN`으로 한 번에
@@ -110,9 +119,9 @@ def cluster(
            - last_observed_on: 입면 자세로 뽑힌 마지막 밤의 날짜
            - 대표 벡터: 군집 점들의 평균을 다시 정규화한 값
     """
-    if len(occurred_at) == 0:
-        return []
     t, X = _downsample(occurred_at, gravity)
+    if len(X) < MIN_POINTS:
+        raise NotEnoughSamples(f"{len(X)} points after downsampling (minimum {MIN_POINTS})")
     labels = HDBSCAN(
         min_cluster_size=max(2, round(MIN_CLUSTER_FRAC * len(X))),
         min_samples=MIN_SAMPLES,
