@@ -15,6 +15,13 @@ interface SensorSampleDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(sample: SensorSampleEntity): Long
 
+    /** 여러 샘플을 한 트랜잭션으로 넣는다. 이미 있는 sampleId는 무시한다. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(samples: List<SensorSampleEntity>)
+
+    @Query("SELECT COUNT(*) FROM sensor_sample")
+    suspend fun countAll(): Int
+
     @Query("SELECT * FROM sensor_sample WHERE syncStatus = :status ORDER BY occurredAt ASC LIMIT :limit")
     suspend fun batchByStatus(status: SyncStatus, limit: Int): List<SensorSampleEntity>
 
@@ -38,6 +45,13 @@ interface SensorSampleDao {
 interface EventDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(event: EventEntity): Long
+
+    @Query("SELECT COUNT(*) FROM event")
+    suspend fun countAll(): Int
+
+    /** 가장 최근 이벤트부터. 디버그 화면에서 최근 기록을 보는 데 쓴다. */
+    @Query("SELECT * FROM event ORDER BY occurredAt DESC LIMIT :limit")
+    suspend fun latest(limit: Int): List<EventEntity>
 
     @Query("SELECT * FROM event WHERE syncStatus = :status ORDER BY occurredAt ASC LIMIT :limit")
     suspend fun batchByStatus(status: SyncStatus, limit: Int): List<EventEntity>

@@ -16,6 +16,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.example.posturetosleep.core.ExperimentPhase
+import com.example.posturetosleep.data.local.AppDatabase
+import com.example.posturetosleep.data.local.EventEntity
 import com.example.posturetosleep.data.local.HomeLocation
 import com.example.posturetosleep.data.local.LocalSettingsStore
 import com.example.posturetosleep.data.local.createLocalSettingsStore
@@ -64,6 +67,11 @@ class DebugActivity : Activity() {
     private var currentDistanceM: Int? = null
     private var locationCallback: LocationCallback? = null
 
+    // 저장된 샘플·이벤트 수와 최근 이벤트. DB를 읽어야 해서 1초마다 따로 갱신한다.
+    private var dbSampleCount = 0
+    private var dbEventCount = 0
+    private var latestEvents: List<EventEntity> = emptyList()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settings = createLocalSettingsStore(this)
@@ -87,6 +95,16 @@ class DebugActivity : Activity() {
         root.addView(buttonRow(
             "위치 권한" to { requestLocationPermissions() },
             "앱 설정 열기" to { openAppSettings() }
+        ))
+        root.addView(buttonRow(
+            "테스트 설정" to {
+                scope.launch {
+                    DebugTestSetup.applyTestSettings(this@DebugActivity)
+                    toast("참여자 ID, 취침 구간(지금 포함), 측정 단계를 설정했습니다")
+                }
+            },
+            "단계 전환" to { scope.launch { DebugTestSetup.cyclePhase(this@DebugActivity) } },
+            "DB 비우기" to { scope.launch { DebugTestSetup.clearDb(this@DebugActivity) } }
         ))
 
         graphView = GraphView(this)
@@ -126,6 +144,17 @@ class DebugActivity : Activity() {
     private fun handleIntent(intent: Intent) {
         if (intent.getBooleanExtra(EXTRA_START, false)) startCollecting()
         if (intent.getBooleanExtra(EXTRA_STOP, false)) CollectionService.stop(this)
+        if (intent.getBooleanExtra(EXTRA_TEST_SETUP, false)) {
+            scope.launch { DebugTestSetup.applyTestSettings(this@DebugActivity) }
+        }
+        if (intent.getBooleanExtra(EXTRA_CLEAR_DB, false)) {
+            scope.launch { DebugTestSetup.clearDb(this@DebugActivity) }
+        }
+        intent.getStringExtra(EXTRA_PHASE)?.let { name ->
+            scope.launch {
+                DebugTestSetup.setPhase(this@DebugActivity, ExperimentPhase.values().firstOrNull { it.name == name })
+            }
+        }
         when (intent.getStringExtra(EXTRA_HOME)) {
             "here" -> setHome(HomeTarget.HERE)
             "other" -> setHome(HomeTarget.OTHER)
@@ -214,6 +243,15 @@ class DebugActivity : Activity() {
         scope.launch { settings.settings.collect { home = it.homeLocation } }
         startDistanceUpdates()
         scope.launch {
+            val db = AppDatabase.getInstance(this@DebugActivity)
+            while (isActive) {
+                dbSampleCount = db.sensorSampleDao().countAll()
+                dbEventCount = db.eventDao().countAll()
+                latestEvents = db.eventDao().latest(5)
+                delay(1_000)
+            }
+        }
+        scope.launch {
             while (isActive) {
                 statusView.text = render()
                 graphView.update(DeviceInputs.history.value, SystemClock.elapsedRealtime())
@@ -291,7 +329,20 @@ class DebugActivity : Activity() {
                 }
             }
             appendLine()
-            appendLine("서버 단계: ${DeviceInputs.phase.value ?: "없음"}  (미연결)")
+            val rec = DeviceInputs.recorderStatus.value
+            appendLine("실험 단계(로컬 캐시): ${DeviceInputs.phase.value ?: "없음"}  (서버 조회는 미연결)")
+            appendLine()
+            appendLine("샘플 저장: ${if (rec.sampleGate.allowed) "조건 충족" else "안 함 - ${rec.sampleGate.reason?.label}"}")
+            appendLine("  화면 이벤트 저장: ${if (rec.eventGate.allowed) "조건 충족" else "안 함 - ${rec.eventGate.reason?.label}"}")
+            appendLine("  보류 중 샘플: ${rec.heldSamples}  (화면 꺼짐 후 30초 유예)")
+            appendLine("  이번 실행 저장: 샘플 ${rec.savedSamples}, 이벤트 ${rec.savedEvents}")
+            appendLine("  DB 전체: 샘플 ${dbSampleCount}, 이벤트 ${dbEventCount}")
+            appendLine("  최근 이벤트")
+            if (latestEvents.isEmpty()) {
+                appendLine("    없음")
+            } else {
+                for (e in latestEvents) appendLine("    ${e.occurredAt.substring(11, 19)}Z ${e.eventType}")
+            }
         }
     }
 
@@ -306,5 +357,8 @@ class DebugActivity : Activity() {
         const val EXTRA_START = "start"
         const val EXTRA_STOP = "stop"
         const val EXTRA_HOME = "home"
+        const val EXTRA_TEST_SETUP = "test_setup"
+        const val EXTRA_PHASE = "phase"
+        const val EXTRA_CLEAR_DB = "clear_db"
     }
 }
