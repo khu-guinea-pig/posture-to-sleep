@@ -27,6 +27,10 @@ class SensorHub(context: Context) {
     private val lightSensor: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT)
 
     val gravitySensorAvailable: Boolean get() = gravitySensor != null
+
+    /** 중력 센서는 있는데 값을 받는 리스너 등록에 실패했다. */
+    var gravityRegistrationFailed = false
+        private set
     val lightSensorAvailable: Boolean get() = lightSensor != null
 
     val gravity = MutableStateFlow<Timed<GravityVector>?>(null)
@@ -64,9 +68,8 @@ class SensorHub(context: Context) {
         if (started) return
         started = true
         screenOn.value = powerManager.isInteractive
-        gravitySensor?.let {
-            sensorManager.registerListener(sensorListener, it, SensorManager.SENSOR_DELAY_NORMAL)
-        }
+        gravityRegistrationFailed = gravitySensor != null &&
+            !sensorManager.registerListener(sensorListener, gravitySensor, SensorManager.SENSOR_DELAY_NORMAL)
         lightSensor?.let {
             sensorManager.registerListener(sensorListener, it, SensorManager.SENSOR_DELAY_NORMAL)
         }

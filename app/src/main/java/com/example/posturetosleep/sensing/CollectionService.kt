@@ -27,6 +27,8 @@ import com.example.posturetosleep.recording.RecorderSettings
 import com.example.posturetosleep.recording.RoomEventSink
 import com.example.posturetosleep.recording.RoomSampleSink
 import com.example.posturetosleep.recording.SampleRecorder
+import com.example.posturetosleep.recording.SensorProblem
+import com.example.posturetosleep.recording.SensorProblemDetector
 import com.example.posturetosleep.recording.TickInput
 import java.time.LocalTime
 import kotlinx.coroutines.CoroutineScope
@@ -90,6 +92,8 @@ class CollectionService : Service() {
         }
         scope.launch { db.phaseCacheDao().observe().collect { DeviceInputs.phase.value = it?.phase } }
         var lastSampleGate: GateDecision? = null
+        val problemDetector = SensorProblemDetector()
+        var lastSensorProblem: SensorProblem? = null
 
         val startedAt = SystemClock.elapsedRealtime()
         val session = SamplingSession(GravityBedClassifier { SystemClock.elapsedRealtime() })
@@ -145,10 +149,19 @@ class CollectionService : Service() {
                             home = DeviceInputs.home.value,
                             settings = recorderSettings.value,
                             localTime = LocalTime.now(),
-                            session = DeviceInputs.session.value
+                            session = DeviceInputs.session.value,
+                            sensorProblem = problemDetector.onTick(
+                                gravitySensorAvailable = sensorHub.gravitySensorAvailable,
+                                listenerRegistrationFailed = sensorHub.gravityRegistrationFailed,
+                                gravityFresh = result.gravityFresh
+                            )
                         )
                     )
                     DeviceInputs.recorderStatus.value = status
+                    if (status.sensorProblem != lastSensorProblem) {
+                        lastSensorProblem = status.sensorProblem
+                        Log.i(TAG, "중력 센서 상태: ${status.sensorProblem ?: "정상"}")
+                    }
                     if (status.sampleGate != lastSampleGate) {
                         lastSampleGate = status.sampleGate
                         Log.i(TAG, if (status.sampleGate.allowed) "샘플 저장 조건 충족" else
