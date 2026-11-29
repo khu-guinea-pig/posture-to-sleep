@@ -16,7 +16,7 @@ import kotlin.math.ln
  * 최근 구간의 센서 값과 침대 판정을 한 화면에 그리는 디버그용 그래프(debug 빌드 전용).
  *
  * 위에서부터: 중력 x/y/z와 윈도우 z평균(+침대 규칙의 기준선), 원판정 띠, 확정 상태 띠, 화면 켜짐·꺼짐 띠,
- * 조도(로그 눈금, 트리거 기준 3 lux 선). 틱 간격이 2초를 넘은 지점은 빨간 세로선으로 표시한다.
+ * 조도(로그 눈금, 트리거 기준 10 lux 선). 틱 간격이 2초를 넘은 지점은 빨간 세로선으로 표시한다.
  */
 class GraphView(context: Context) : View(context) {
 
@@ -190,7 +190,7 @@ class GraphView(context: Context) : View(context) {
         private const val WINDOW_MS = 120_000L
         private const val GAP_MARK_MS = 2_000L
         private const val LUX_MAX = 10_000.0
-        private const val LUX_LIMIT = 3f
+        private const val LUX_LIMIT = 10f
         private val IN_BED_COLOR = Color.rgb(76, 175, 80)
         private val OUT_OF_BED_COLOR = Color.rgb(158, 158, 158)
         private val UNKNOWN_COLOR = Color.rgb(255, 235, 150)

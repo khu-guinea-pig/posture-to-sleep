@@ -8,6 +8,7 @@ import com.example.posturetosleep.core.HomeState
 import com.example.posturetosleep.location.HomeDiagnostics
 import com.example.posturetosleep.recording.RecorderStatus
 import com.example.posturetosleep.recording.SessionInfo
+import com.example.posturetosleep.trigger.TriggerStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** 수집 상태를 보여 주기 위한 진단 값. 디버그 화면과 로그에서 쓴다. */
@@ -24,8 +25,8 @@ data class CollectionDiagnostics(
 /**
  * 기기 센서에서 채우는 [AppInputs]. 수집 서비스가 값을 갱신하고, AppCore와 디버그 화면이 읽는다.
  *
- * 이번 단계에서 실제 값이 들어오는 것은 중력과 침대 판정뿐이다. 집 안 여부(지오펜스), 서버 단계, 트리거
- * 조건 계산은 아직 연결되지 않아서 기본값(UNKNOWN, null, false)으로 둔다.
+ * 중력, 침대 판정, 집 안 여부(지오펜스), 트리거 조건이 서비스에서 채워진다. 서버 단계는 아직 연결되지 않아
+ * 로컬 캐시 값만 들어온다.
  */
 object DeviceInputs : AppInputs {
     override val home = MutableStateFlow(HomeState.UNKNOWN)
@@ -42,6 +43,9 @@ object DeviceInputs : AppInputs {
     /** 샘플·이벤트 저장 상태(저장 조건을 만족하는지, 몇 개 저장했는지). 디버그 화면이 읽는다. */
     val recorderStatus = MutableStateFlow(RecorderStatus())
 
+    /** 트리거 판정의 상세(누적 시간, 지금 깨진 조건). `triggerSatisfied`는 여기서 나온다. 디버그 화면이 읽는다. */
+    val triggerStatus = MutableStateFlow(TriggerStatus())
+
     /** 지오펜스 상태. 집 좌표는 담지 않는다. */
     val homeDiagnostics = MutableStateFlow(HomeDiagnostics())
 
@@ -52,5 +56,7 @@ object DeviceInputs : AppInputs {
     fun clearSensed() {
         bed.value = BedState.UNKNOWN
         gravity.value = null
+        triggerSatisfied.value = false
+        triggerStatus.value = TriggerStatus()
     }
 }
