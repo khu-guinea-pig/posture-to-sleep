@@ -15,8 +15,12 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import com.example.posturetosleep.core.AppCoreProvider
+import com.example.posturetosleep.core.AppState
 import com.example.posturetosleep.core.GravityBedClassifier
 import com.example.posturetosleep.core.HomeState
+import com.example.posturetosleep.core.ScreenOffTimer
+import com.example.posturetosleep.core.SessionState
 import com.example.posturetosleep.core.SystemAppClock
 import com.example.posturetosleep.core.UuidIdGenerator
 import com.example.posturetosleep.data.local.AppDatabase
@@ -28,6 +32,7 @@ import com.example.posturetosleep.recording.RoomEventSink
 import com.example.posturetosleep.recording.RoomSampleSink
 import com.example.posturetosleep.recording.SampleRecorder
 import com.example.posturetosleep.recording.SensorProblem
+import com.example.posturetosleep.recording.SessionInfo
 import com.example.posturetosleep.recording.SensorProblemDetector
 import com.example.posturetosleep.recording.TickInput
 import com.example.posturetosleep.trigger.TriggerEvaluator
@@ -36,6 +41,9 @@ import java.time.LocalTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -124,6 +132,17 @@ class CollectionService : Service() {
             "bedRule=${GravityBedClassifier.VERSION}")
 
         scope.launch {
+            // 저장된 세션 복구가 끝난 AppCore를 받는다. 서비스와 화면(B)이 같은 인스턴스를 쓴다.
+            val core = AppCoreProvider.getStarted(this@CollectionService)
+            val screenOffTimer = ScreenOffTimer()
+
+            // AppCore의 세션 상태·ID를 샘플 저장기에 흘려 보낸다. 첫 틱 전에 현재 값을 먼저 넣어 둔다.
+            DeviceInputs.session.value = core.state.value.toSessionInfo()
+            launch {
+                core.state.map { it.toSessionInfo() }.distinctUntilChanged()
+                    .collect { DeviceInputs.session.value = it }
+            }
+
             while (isActive) {
                 val tickAt = SystemClock.elapsedRealtime()
                 val result = session.onTick(sensorHub.gravity.value, tickAt)
@@ -169,6 +188,23 @@ class CollectionService : Service() {
                 if (trigger.satisfied != lastTriggerSatisfied) {
                     lastTriggerSatisfied = trigger.satisfied
                     Log.i(TAG, if (trigger.satisfied) "트리거 충족" else "트리거 해제: ${trigger.blocked?.label}")
+                }
+
+                // 세션 쪽 주기 작업. 실패가 수집 루프를 멈추지 않게 하고 다음 틱에 다시 시도한다.
+                try {
+                    // 개입 중 화면이 30분 연속 꺼지면 세션을 종료한다(일시정지·재개 때는 0부터 다시 잰다).
+                    val active = core.state.value.session == SessionState.ACTIVE
+                    if (screenOffTimer.onTick(tickAt, sensorHub.screenOn.value, active)) {
+                        core.closeByScreenOffTimeout()
+                    }
+                    // 거절 후 대기 시간이 지나는 것처럼 입력이 안 바뀌어도 트리거가 다시 평가되게 한다.
+                    core.evaluateTrigger()
+                    // 새 취침 구간이 시작되면 이전 구간의 당일 취소·종료를 비운다.
+                    core.refreshDay()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "세션 주기 작업 실패: ${e.javaClass.simpleName}")
                 }
 
                 try {
@@ -265,6 +301,7 @@ class CollectionService : Service() {
         wakeLock = null
         AlarmStateStore.setAutoStarted(this, false)
         DeviceInputs.clearSensed()
+        DeviceInputs.session.value = null
         DeviceInputs.diagnostics.value = DeviceInputs.diagnostics.value.copy(running = false)
         Log.i(TAG, "수집 중지")
         super.onDestroy()
@@ -293,6 +330,8 @@ class CollectionService : Service() {
             .setContentText("취침 전 자세 실험을 위해 센서를 읽고 있습니다")
             .setOngoing(true)
             .build()
+
+    private fun AppState.toSessionInfo() = SessionInfo(session, sessionId)
 
     companion object {
         const val TAG = "PTS"

@@ -1,6 +1,7 @@
 package com.example.posturetosleep
 
 import android.app.Application
+import com.example.posturetosleep.core.AppCoreProvider
 import com.example.posturetosleep.sensing.ServiceAlarms
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,5 +20,7 @@ class PostureToSleepApp : Application() {
     override fun onCreate() {
         super.onCreate()
         ServiceAlarms.observeChanges(this, scope)
+        // 저장된 세션 상태를 화면이 열리기 전에 복구해 둔다.
+        AppCoreProvider.get(this)
     }
 }
