@@ -13,6 +13,7 @@ import android.window.OnBackInvokedDispatcher
 import com.example.posturetosleep.ui.candidate.NotConnectedCandidates
 import com.example.posturetosleep.ui.home.ParticipantNavigator
 import com.example.posturetosleep.ui.main.MainShell
+import com.example.posturetosleep.ui.main.RetainedUiState
 import com.example.posturetosleep.ui.main.NotConnectedTargetPosture
 import com.example.posturetosleep.ui.intervention.InterventionFlowScreen
 import com.example.posturetosleep.ui.intervention.PostureTestScreen
@@ -49,9 +50,16 @@ class MainActivity : Activity() {
     /** 지금 화면을 담는 틀. 그 위에 개입 층을 겹친다. */
     private lateinit var screenFrame: FrameLayout
     private lateinit var intervention: InterventionHost
+    /**
+     * 구성 변경(화면 회전) 동안 넘기는 객체 묶음(7단계 1차: 연결 지점만). View는 넣지 않는다.
+     * 2차 이후에 경로·일반 개입 driver·개발자 시험 상태를 여기에 연결한다. 지금은 동작을 바꾸지 않는다.
+     */
+    private lateinit var retained: RetainedUiState
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        @Suppress("DEPRECATION") // 일반 Activity의 구성 변경 객체 전달(AndroidX 없이). 프로세스 종료 시에는 null.
+        retained = lastNonConfigurationInstance as? RetainedUiState ?: RetainedUiState()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             // Android 13+: 시스템 뒤로 가기(버튼·제스처)를 직접 처리한다.
             val callback = OnBackInvokedCallback { handleBack() }
@@ -71,6 +79,10 @@ class MainActivity : Activity() {
         setContentView(rootFrame)
         showRoot(onboardingView())
     }
+
+    @Deprecated("Activity API; used without AndroidX to keep objects across configuration changes")
+    @Suppress("DEPRECATION")
+    override fun onRetainNonConfigurationInstance(): Any = retained
 
     override fun onDestroy() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

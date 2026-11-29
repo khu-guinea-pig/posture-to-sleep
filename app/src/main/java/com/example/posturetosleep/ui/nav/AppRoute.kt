@@ -34,6 +34,9 @@ sealed class AppRoute(val key: String) {
     /** 수면 일정 수정(온보딩 후, 설정에서 진입). 온보딩의 [SleepSchedule]과 같은 화면을 다른 맥락으로 쓴다. */
     data object EditSleepSchedule : AppRoute("edit_sleep_schedule")
 
+    /** 설정 → 권한 상태(온보딩 [Permissions] 화면을 "확인" 버튼으로 다시 씀. 진행 표시 없음, 7단계). */
+    data object SettingsPermissions : AppRoute("settings_permissions")
+
     // 3. 자세 후보
     data object CandidateList : AppRoute("candidate_list")
     data class CandidatePreview(val candidateId: String) : AppRoute("$PREVIEW_PREFIX$candidateId")
@@ -42,21 +45,32 @@ sealed class AppRoute(val key: String) {
     data object InterventionGuiding : AppRoute("intervention_guiding")
     data object InterventionObscuring : AppRoute("intervention_obscuring")
 
-    // 5. 개발자 모드(디버그 빌드 전용)
+    // 5. 개발자 모드(디버그 빌드 전용). 화면 연결은 7단계:
+    //    DevMode → 개발자 메뉴, DevFlowTest·DevPostureTest·DevLegacyMode → 보존된 이전 시험(경로만 복원),
+    //    DevInterventionTest·DevGuideTest·DevCandidateTest(·DevCandidatePreview) → 새 시험(상태 보존 대상)
     data object DevMode : AppRoute("dev_mode") { override val devOnly get() = true }
     data object DevFlowTest : AppRoute("dev_flow_test") { override val devOnly get() = true }
     data object DevPostureTest : AppRoute("dev_posture_test") { override val devOnly get() = true }
     data object DevGuideTest : AppRoute("dev_guide_test") { override val devOnly get() = true }
+    data object DevInterventionTest : AppRoute("dev_intervention_test") { override val devOnly get() = true }
+    data object DevCandidateTest : AppRoute("dev_candidate_test") { override val devOnly get() = true }
+    /** 후보 화면 시험의 3D 미리보기. 실제 후보 미리보기([CandidatePreview])와 경로를 나눠 시험 후보가 섞이지 않게 한다. */
+    data class DevCandidatePreview(val candidateId: String) : AppRoute("$DEV_PREVIEW_PREFIX$candidateId") {
+        override val devOnly get() = true
+    }
+    data object DevLegacyMode : AppRoute("dev_legacy_mode") { override val devOnly get() = true }
 
     companion object {
         private const val PREVIEW_PREFIX = "candidate_preview:"
+        private const val DEV_PREVIEW_PREFIX = "dev_candidate_preview:"
 
         private val SIMPLE: Map<String, AppRoute> by lazy {
             listOf(
                 Splash, Consent, ParticipantId, SleepSchedule, Permissions,
-                Home, Records, Settings, EditSleepSchedule, CandidateList,
+                Home, Records, Settings, EditSleepSchedule, SettingsPermissions, CandidateList,
                 InterventionGuiding, InterventionObscuring,
-                DevMode, DevFlowTest, DevPostureTest, DevGuideTest
+                DevMode, DevFlowTest, DevPostureTest, DevGuideTest,
+                DevInterventionTest, DevCandidateTest, DevLegacyMode
             ).associateBy { it.key }
         }
 
@@ -66,6 +80,10 @@ sealed class AppRoute(val key: String) {
             if (key.startsWith(PREVIEW_PREFIX)) {
                 val id = key.removePrefix(PREVIEW_PREFIX)
                 return if (id.isNotBlank()) CandidatePreview(id) else null
+            }
+            if (key.startsWith(DEV_PREVIEW_PREFIX)) {
+                val id = key.removePrefix(DEV_PREVIEW_PREFIX)
+                return if (id.isNotBlank()) DevCandidatePreview(id) else null
             }
             return null
         }
