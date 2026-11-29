@@ -18,6 +18,8 @@ internal data class MachineState(
     val sessionId: String? = null,
     val stage: InterventionStage = InterventionStage.GUIDING,
     val startedAt: String? = null,
+    /** 종료된 세션(`CANCELLED_TODAY`, `CLOSED`)이 끝난 시각. 새 날로 넘어갔는지 판단하는 데 쓴다. */
+    val endedAt: String? = null,
     /** 알림을 거절한 뒤 이 단조 시계 값 이후에 트리거를 다시 평가한다. */
     val retryNotBeforeMs: Long? = null
 )

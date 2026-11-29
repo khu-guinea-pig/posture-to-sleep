@@ -14,8 +14,11 @@ interface CoreStore {
 
     suspend fun currentSelectedTarget(): TargetPosture?
 
-    /** 아직 끝나지 않은 가장 최근 세션(`ACTIVE`/`PAUSED`). 앱 재시작 후 복구에 쓴다. */
-    suspend fun loadOpenSession(): SessionEntity?
+    /**
+     * 가장 최근 세션(상태 무관). 앱 재시작 후 복구에 쓴다. 진행 중(`ACTIVE`/`PAUSED`)뿐 아니라 당일 취소·종료된
+     * 세션도 돌려줘야, 다시 시작해도 그날 안에는 개입이 되살아나지 않는다.
+     */
+    suspend fun loadLatestSession(): SessionEntity?
 
     /** 세션(없을 수 있음)과 이벤트를 한 번에 저장한다. */
     suspend fun saveTransition(session: SessionEntity?, events: List<EventEntity>)

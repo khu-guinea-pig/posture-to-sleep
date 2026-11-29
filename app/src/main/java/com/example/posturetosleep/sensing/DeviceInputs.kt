@@ -37,7 +37,7 @@ object DeviceInputs : AppInputs {
 
     val diagnostics = MutableStateFlow(CollectionDiagnostics())
 
-    /** 진행 중인 세션. AppCore를 서비스에 연결하기 전까지는 null이다(세션 ID 없이 저장). */
+    /** 진행 중인 세션. 수집 서비스가 AppCore의 상태를 흘려 넣는다. 서비스가 돌지 않으면 null이다. */
     val session = MutableStateFlow<SessionInfo?>(null)
 
     /** 샘플·이벤트 저장 상태(저장 조건을 만족하는지, 몇 개 저장했는지). 디버그 화면이 읽는다. */

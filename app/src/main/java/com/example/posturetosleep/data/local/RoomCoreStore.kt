@@ -16,7 +16,7 @@ class RoomCoreStore(private val db: AppDatabase) : CoreStore {
     override suspend fun currentSelectedTarget(): TargetPosture? =
         db.selectedTargetDao().get()?.toTarget()
 
-    override suspend fun loadOpenSession(): SessionEntity? = db.sessionDao().findLatestOpen()
+    override suspend fun loadLatestSession(): SessionEntity? = db.sessionDao().findLatest()
 
     override suspend fun saveTransition(session: SessionEntity?, events: List<EventEntity>) {
         db.withTransaction {
