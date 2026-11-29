@@ -34,6 +34,7 @@ import com.example.posturetosleep.ui.settings.SleepWindows
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 import java.time.ZonedDateTime
 
@@ -178,9 +179,15 @@ class InterventionHost(
     filterTarget: View,
     private val clock: InterventionClock = SystemInterventionClock,
     /** false면 호출자가 [tick]을 부른다(개발자 시험: 가짜 A를 먼저 진행). */
-    private val autoTick: Boolean = true
+    private val autoTick: Boolean = true,
+    /**
+     * 7단계 3차: 화면 회전 동안 보존한 driver(presenter·controller·judge). 같은 객체를 다시 쓰므로 단계·가림 시작 시각·
+     * 머리 방향이 이어지고 명령(Accept·TargetPostureHeld·StageChanged·Pause·Resume·CancelToday)을 다시 보내지 않는다.
+     * driver와 source에는 View·Activity·Context를 넣지 않는다. 없으면 새로 만든다.
+     */
+    driver: InterventionDriver = InterventionDriver(source)
 ) {
-    val driver = InterventionDriver(source)
+    val driver: InterventionDriver = driver
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val overlayView = InterventionOverlayView(context, windowAlpha = 1f)
@@ -206,7 +213,8 @@ class InterventionHost(
         }
         override fun onDetachedFromWindow() {
             handler.removeCallbacks(ticker)
-            release()
+            scope.coroutineContext.cancelChildren() // 후보 조회 취소(결과가 떨어진 화면에 반영되지 않게)
+            release() // 효과 해제·3D 엔진 해제(새 화면이 새로 만든다)
             super.onDetachedFromWindow()
         }
     }.apply {
@@ -311,7 +319,7 @@ class InterventionHost(
     private fun loadCandidates() {
         scope.launch {
             val load = try { candidates.load() } catch (e: Exception) { CandidateLoad.Failed(e.javaClass.simpleName) }
-            layer.post { driver.candidates = load }
+            layer.post { if (layer.isAttachedToWindow) driver.candidates = load }
         }
     }
 

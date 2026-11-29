@@ -35,22 +35,29 @@ import java.util.Locale
 class DevInterventionScreen(
     private val context: Context,
     private val settingsStore: BedtimeSettingsStore,
+    /** 7단계 3차: 회전 동안 보존되는 시험 상태(가짜 시계·가짜 A·driver·화면 설정·기록). View 없음. */
+    private val state: DevInterventionState,
     private val onBack: () -> Unit
 ) {
     private val c = context
     private val handler = Handler(Looper.getMainLooper())
-    private val clock = DevClock(startTime())
-    private val logLines = ArrayDeque<String>()
+    private val clock get() = state.clock
     private val logView = DesignKit.text(c, "", DesignTokens.Type.CAPTION, Palette.SUBTEXT)
-    private val core = DevInterventionCore(clock) { note(it) }
-    private val candidates = DevInterventionCandidates()
+    private var shownLogVersion = -1
+    private val core get() = state.core
+    private val candidates get() = state.candidates
     private val stage = FrameLayout(c)
-    private val host = InterventionHost(c, core, candidates, settingsStore, filterTarget = stage, clock = clock, autoTick = false)
-    private val sensor = DevPostureSensor(c, host.driver.presenter.judge)
-    private var realtime = true
+    // 보존된 driver를 넘긴다(새로 만들지 않음) -> 회전 뒤 명령을 다시 보내지 않는다.
+    private val host = InterventionHost(c, state.core, state.candidates, settingsStore, filterTarget = stage,
+        clock = state.clock, autoTick = false, driver = state.driver)
+    // 센서는 Context를 잡으므로 보존하지 않는다. 보존된 판정기(목표·머리 방향)로 새로 만들고, 켜져 있었으면 붙을 때 다시 켠다.
+    private val sensor = DevPostureSensor(c, state.driver.presenter.judge)
+    private var realtime: Boolean
+        get() = state.realtime
+        set(v) { state.realtime = v }
     private val status = DesignKit.text(c, "", DesignTokens.Type.CAPTION, Palette.TEXT)
     private val sliderLabel = DesignKit.text(c, "", DesignTokens.Type.CAPTION, Palette.TEXT)
-    private val slider = SeekBar(c).apply { max = 600; progress = 50 }
+    private val slider = SeekBar(c).apply { max = 600; progress = state.sliderProgress }
     private val sensorSwitch = CheckBox(c).apply {
         text = if (sensor.available) "실제 센서 쓰기(끄면 슬라이더)" else "실제 센서 없음(슬라이더만)"
         isEnabled = sensor.available
@@ -62,23 +69,31 @@ class DevInterventionScreen(
 
     init {
         host.extraDeviation = { if (sensor.running) null else slider.progress / 10.0 }
-        host.driver.candidates = candidates.loadNow()
+        host.screenCollapsed = state.screenCollapsed
+        sensorSwitch.isChecked = state.sensorOn && sensor.available // 리스너를 달기 전에(여기서 센서를 켜지 않음)
+        slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar, progress: Int, fromUser: Boolean) { state.sliderProgress = progress }
+            override fun onStartTrackingTouch(s: SeekBar) = Unit
+            override fun onStopTrackingTouch(s: SeekBar) = Unit
+        })
         stage.addView(sampleApp(), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         stage.addView(host.layer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         tools.addView(toolPanel())
         sensorSwitch.setOnCheckedChangeListener { _, on ->
-            if (on) { if (!sensor.start()) sensorSwitch.isChecked = false else note("센서 켬") }
-            else { sensor.stop(); core.posture = null; note("센서 끔: 슬라이더") }
+            if (on) {
+                if (!sensor.start()) sensorSwitch.isChecked = false else { state.sensorOn = true; note("센서 켬") }
+            } else { sensor.stop(); core.posture = null; state.sensorOn = false; note("센서 끔: 슬라이더") }
         }
         root = object : LinearLayout(c) {
             override fun onAttachedToWindow() {
                 super.onAttachedToWindow()
                 requestApplyInsets()
-                handler.post(ticker)
+                if (state.sensorOn && !sensor.running) sensor.start() // 켜져 있던 경우에만, 한 번
+                handler.post(ticker) // 가짜 시계는 틱에서만 진행 -> 분리된 동안에는 멈춤
             }
             override fun onDetachedFromWindow() {
                 handler.removeCallbacks(ticker)
-                sensor.stop()
+                sensor.stop() // 이전 화면의 리스너 해제(보존 상태의 sensorOn은 그대로)
                 super.onDetachedFromWindow()
             }
         }.apply {
@@ -87,6 +102,7 @@ class DevInterventionScreen(
             addView(header())
             addView(stage, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(tools, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, DesignTokens.dp(c, 300f)))
+            tools.visibility = if (state.toolsOpen) View.VISIBLE else View.GONE
             setOnApplyWindowInsetsListener { v, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
@@ -103,6 +119,7 @@ class DevInterventionScreen(
             core.evaluate(settingsStore.load(), deviation)
             host.tick()
             updateStatus(deviation)
+            renderLog()
             handler.postDelayed(this, TICK_MS)
         }
     }
@@ -121,12 +138,14 @@ class DevInterventionScreen(
         })
         addView(DesignKit.text(c, UiText.TEST_BANNER, DesignTokens.Type.CAPTION, Palette.WARNING, bold = true),
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        toolsButton = DesignKit.text(c, "도구 닫기", DesignTokens.Type.CAPTION, Palette.PRIMARY, bold = true).apply {
+        toolsButton = DesignKit.text(c, if (state.toolsOpen) "도구 닫기" else "도구 열기", DesignTokens.Type.CAPTION,
+            Palette.PRIMARY, bold = true).apply {
             setPadding(p, p, p, p)
             isClickable = true
             setOnClickListener {
-                tools.visibility = if (tools.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-                text = if (tools.visibility == View.VISIBLE) "도구 닫기" else "도구 열기"
+                state.toolsOpen = !state.toolsOpen
+                tools.visibility = if (state.toolsOpen) View.VISIBLE else View.GONE
+                text = if (state.toolsOpen) "도구 닫기" else "도구 열기"
             }
         }
         addView(toolsButton)
@@ -158,7 +177,7 @@ class DevInterventionScreen(
         addView(row("+1분" to { clock.advance(60_000) }, "+5분" to { clock.advance(300_000) },
             "+10분" to { clock.advance(600_000) }, "+30분" to { clock.advance(1_800_000) }))
         addView(row("실시간 켜기/끄기" to { realtime = !realtime; note(if (realtime) "시계 실시간" else "시계 멈춤") },
-            "시계 처음으로" to { clock.reset(startTime()); core.resetDay(); note("시계·상태 초기화") }))
+            "시계 처음으로" to { clock.reset(DevInterventionState.startTime(settingsStore.load())); core.resetDay(); note("시계·상태 초기화") }))
         addView(sliderLabel)
         addView(slider)
         addView(sensorSwitch)
@@ -171,6 +190,7 @@ class DevInterventionScreen(
             "화면 끄기/켜기" to { core.setScreen(!core.screenOn()) }))
         addView(row("개입 화면 내리기/올리기" to {
             host.screenCollapsed = !host.screenCollapsed
+            state.screenCollapsed = host.screenCollapsed
             note(if (host.screenCollapsed) "개입 화면 내림(아래 앱 화면 보기)" else "개입 화면 올림")
         }))
         addView(DesignKit.text(c, "기록 (A가 남길 이벤트 · 시험, 저장 안 함)", DesignTokens.Type.CAPTION, Palette.SUBTEXT, bold = true).apply {
@@ -182,8 +202,8 @@ class DevInterventionScreen(
     private fun chooseCandidate(label: String, id: String) {
         if (core.session != SessionState.IDLE) { note("목표는 IDLE에서만 바꿀 수 있어요(시작 확인부터 잠김)"); return }
         candidates.selectNow(id)
-        host.driver.manualTarget = false
-        host.driver.candidates = candidates.loadNow()
+        state.driver.manualTarget = false
+        state.driver.candidates = candidates.loadNow()
         note("시험 후보 목표: $label")
     }
 
@@ -192,7 +212,7 @@ class DevInterventionScreen(
         val input = sensor.input() ?: run { note("센서값이 없어요(센서를 먼저 켜세요)"); return }
         val p = host.driver.presenter
         if (p.captureDevTarget(input) && p.controller.setTarget(p.judge.target)) {
-            host.driver.manualTarget = true
+            state.driver.manualTarget = true
             note("지금 자세를 시험 목표로 저장(DEV_SENSOR_CAPTURE)")
         } else note("목표를 저장하지 못했어요")
     }
@@ -218,18 +238,16 @@ class DevInterventionScreen(
         }
     }
 
+    /** 기록은 보존 상태에 쌓는다(회전 뒤에도 남음). */
     private fun note(line: String) {
-        logLines.addFirst("${clock.wall().format(HM)}  $line")
-        while (logLines.size > 40) logLines.removeLast()
-        logView.text = logLines.joinToString("\n")
+        state.record(line)
+        renderLog()
     }
 
-    /** 수면 일정의 이번(또는 다음) 취침 판단 시작 5분 전부터. 일정이 없으면 지금. */
-    private fun startTime(): ZonedDateTime {
-        val now = ZonedDateTime.now(SleepWindows.ZONE)
-        val s = settingsStore.load()
-        val w = SleepWindows.current(s, now) ?: SleepWindows.next(s, now)
-        return w?.triggerStart?.minusMinutes(5) ?: now
+    private fun renderLog() {
+        if (shownLogVersion == state.logVersion) return
+        shownLogVersion = state.logVersion
+        logView.text = state.logLines.joinToString("\n")
     }
 
     private fun row(vararg items: Pair<String, () -> Unit>) = LinearLayout(c).apply {
@@ -251,6 +269,5 @@ class DevInterventionScreen(
     private companion object {
         const val TICK_MS = 200L
         val DT: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d(E) HH:mm:ss", Locale.KOREAN)
-        val HM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.KOREAN)
     }
 }

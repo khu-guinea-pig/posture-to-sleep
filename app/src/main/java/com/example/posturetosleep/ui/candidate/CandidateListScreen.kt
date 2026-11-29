@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 
 /**
@@ -59,7 +60,7 @@ class CandidateListScreen(
         root = DesignKit.scrollPage(c, page)
         root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) = load()
-            override fun onViewDetachedFromWindow(v: View) { loadJob?.cancel() }
+            override fun onViewDetachedFromWindow(v: View) { scope.coroutineContext.cancelChildren() } // 7단계 3차: 범위 정리
         })
     }
 
@@ -69,7 +70,7 @@ class CandidateListScreen(
         loadJob = scope.launch {
             val load = try { repository.load() } catch (e: Exception) { CandidateLoad.Failed(e.javaClass.simpleName) }
             val state = CandidateListModel.state(load)
-            root.post { show(state) }
+            root.post { if (root.isAttachedToWindow) show(state) } // 취소·분리된 화면에는 반영하지 않음
         }
     }
 

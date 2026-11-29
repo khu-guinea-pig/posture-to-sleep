@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 
 /**
@@ -55,7 +56,7 @@ class CandidatePreviewScreen(
         root = DesignKit.scrollPage(c, page)
         root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) { if (item == null) load() }
-            override fun onViewDetachedFromWindow(v: View) { loadJob?.cancel() }
+            override fun onViewDetachedFromWindow(v: View) { scope.coroutineContext.cancelChildren() } // 조회·저장 취소
         })
     }
 
@@ -66,7 +67,7 @@ class CandidatePreviewScreen(
             val found = (load as? CandidateLoad.Loaded)
                 ?.let { CandidateListModel.items(it.candidates, it.selectedCandidateId) }
                 ?.firstOrNull { it.id == candidateId }
-            root.post { if (found != null) show(found) else showMissing() }
+            root.post { if (!root.isAttachedToWindow) return@post; if (found != null) show(found) else showMissing() }
         }
     }
 
@@ -120,7 +121,7 @@ class CandidatePreviewScreen(
         status.visibility = View.GONE
         scope.launch {
             val result = try { repository.select(target.id) } catch (e: Exception) { SelectResult.Failed(e.javaClass.simpleName) }
-            root.post { onResult(result) }
+            root.post { if (root.isAttachedToWindow) onResult(result) }
         }
     }
 

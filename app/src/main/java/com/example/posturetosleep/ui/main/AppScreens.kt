@@ -7,6 +7,7 @@ import com.example.posturetosleep.ui.candidate.CandidatePreviewScreen
 import com.example.posturetosleep.ui.candidate.CandidateRepository
 import com.example.posturetosleep.ui.candidate.DevTestCandidates
 import com.example.posturetosleep.ui.dev.DevGuideScreen
+import com.example.posturetosleep.ui.dev.DevGuideState
 import com.example.posturetosleep.ui.dev.DevMenuScreen
 import com.example.posturetosleep.ui.home.DeveloperModeScreen
 import com.example.posturetosleep.ui.home.NotConnectedDebugStatus
@@ -18,6 +19,7 @@ import com.example.posturetosleep.ui.nav.RouteNavigator
 import com.example.posturetosleep.ui.onboarding.PermissionStatusSource
 import com.example.posturetosleep.ui.onboarding.PermissionsScreen
 import com.example.posturetosleep.ui.session.dev.DevInterventionScreen
+import com.example.posturetosleep.ui.session.dev.DevInterventionState
 import com.example.posturetosleep.ui.settings.BedtimeSettings
 import com.example.posturetosleep.ui.settings.BedtimeSettingsScreen
 import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
@@ -39,7 +41,7 @@ data class ScreenDrafts(val bedtime: BedtimeSettings? = null, val candidateFocus
  *   시험 저장소는 [retained]에 두어 회전 뒤에도 같은 시험 선택·같은 ID(시험 경로가 기록에 있는 동안만).
  * - 개발자 경로는 [allowDevRoutes](디버그 빌드)일 때만 만든다. 아니면 null → 호출자가 홈으로 대체.
  * - 이전 시험 3개(개입 흐름 진단·자세·효과 시험·이전 개발자 화면)는 경로만 복원하고 내부 값은 새로 시작한다.
- * - 개발자 개입 시험·3D 시험의 내부 상태 보존은 7단계 3차.
+ * - 개발자 개입 시험·3D 시험의 내부 상태는 [retained]의 시험 묶음으로 회전 동안 보존한다(7단계 3차).
  * 화면을 만드는 것만 하며 AppCommand·이벤트를 보내지 않는다.
  */
 class AppScreens(
@@ -70,8 +72,10 @@ class AppScreens(
             is AppRoute.CandidatePreview -> ScreenHandle(CandidatePreviewScreen(c, route.candidateId, candidates) { routes.back() }.root)
 
             AppRoute.DevMode -> ScreenHandle(DevMenuScreen(c, routes).root)
-            AppRoute.DevInterventionTest -> ScreenHandle(DevInterventionScreen(c, store) { routes.back() }.root)
-            AppRoute.DevGuideTest -> ScreenHandle(DevGuideScreen(c) { routes.back() }.root)
+            // 7단계 3차: 새 시험 두 개는 보존 상태를 받는다(시험 경로가 기록에 있는 동안만, 빠지면 버림).
+            AppRoute.DevInterventionTest -> ScreenHandle(DevInterventionScreen(c, store,
+                retained.devState(route) { DevInterventionState(DevInterventionState.startTime(store.load())) }) { routes.back() }.root)
+            AppRoute.DevGuideTest -> ScreenHandle(DevGuideScreen(c, retained.devState(route) { DevGuideState() }) { routes.back() }.root)
             AppRoute.DevCandidateTest -> candidateList(devCandidates(), drafts)
             is AppRoute.DevCandidatePreview ->
                 ScreenHandle(CandidatePreviewScreen(c, route.candidateId, devCandidates()) { routes.back() }.root)

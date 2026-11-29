@@ -33,6 +33,7 @@ import com.example.posturetosleep.ui.onboarding.OnboardingFlow
 import com.example.posturetosleep.ui.onboarding.OnboardingHost
 import com.example.posturetosleep.ui.onboarding.OnboardingParticipantInfo
 import com.example.posturetosleep.ui.onboarding.RegistrationStatus
+import com.example.posturetosleep.ui.session.InterventionDriver
 import com.example.posturetosleep.ui.session.InterventionHost
 import com.example.posturetosleep.ui.session.NotConnectedIntervention
 import com.example.posturetosleep.ui.settings.InMemoryBedtimeSettingsStore
@@ -98,7 +99,10 @@ class MainActivity : Activity() {
             addView(screenFrame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         // [연결 지점] A의 AppCore·C의 후보 연결 전: 개입 화면·명령·기록을 만들지 않는다.
-        intervention = InterventionHost(this, NotConnectedIntervention, NotConnectedCandidates, store, filterTarget = rootFrame)
+        // 7단계 3차: 일반 개입 driver는 회전 동안 같은 객체를 다시 쓴다(명령 재발행 없음). 프로세스 종료 시에는 새로 만든다.
+        val driver = retained.interventionDriver ?: InterventionDriver(NotConnectedIntervention).also { retained.interventionDriver = it }
+        intervention = InterventionHost(this, NotConnectedIntervention, NotConnectedCandidates, store, filterTarget = rootFrame,
+            driver = driver)
         rootFrame.addView(intervention.layer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         setContentView(rootFrame)
         screens = AppScreens(this, store, NotConnectedPermissions(this), NotConnectedCandidates, retained, routes, legacy, allowDevRoutes)

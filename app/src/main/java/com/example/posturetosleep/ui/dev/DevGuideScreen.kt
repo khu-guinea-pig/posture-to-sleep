@@ -28,6 +28,7 @@ import com.example.posturetosleep.ui.session.UiText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -38,13 +39,40 @@ import java.util.Locale
  * - 표시: 판정값·좌우·위아래·판정 방식·목표 출처·머리 방향.
  * 시험 결과는 이 화면 안에만 있다(홈·AppState·서버·실제 후보 선택에 저장하지 않음).
  */
-class DevGuideScreen(private val context: Context, private val onBack: () -> Unit) {
+/**
+ * [개발자 시험 전용] 3D 안내 시험의 상태 묶음(7단계 3차). 화면 회전 동안 `RetainedUiState.devState`로 넘긴다.
+ * **View·Activity·Context·Handler·Runnable·SensorEventListener·Filament 객체를 넣지 않는다.**
+ * 판정기(목표·출처·후보 ID·머리 방향), 시험 후보 저장소, 센서 켬 표시, 기록만 둔다. 시험 경로에서 빠지면 버려진다.
+ */
+class DevGuideState {
+    val judge = PostureJudge()
+    val candidates = DevTestCandidates()
+    var sensorOn = false
+    val lines = ArrayDeque<String>()
+    var logVersion = 0
+        private set
+
+    fun record(line: String) {
+        lines.addFirst(line)
+        while (lines.size > 20) lines.removeLast()
+        logVersion++
+    }
+}
+
+class DevGuideScreen(
+    private val context: Context,
+    /** 7단계 3차: 회전 동안 보존되는 시험 상태. */
+    private val state: DevGuideState,
+    private val onBack: () -> Unit
+) {
     private val c = context
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val judge = PostureJudge()
-    private val sensor = DevPostureSensor(c, judge)
-    private val candidates = DevTestCandidates()
+    private val judge get() = state.judge
+    // 센서는 Context를 잡으므로 보존하지 않는다. 보존된 판정기로 새로 만들고, 켜져 있었으면 붙을 때 한 번 다시 켠다.
+    private val sensor = DevPostureSensor(c, state.judge)
+    private val candidates get() = state.candidates
+    private var shownLogVersion = -1
     private val orientation = GuideOrientationTracker()
     private val guideBox = FrameLayout(c).apply {
         background = DesignKit.roundRect(c, Palette.NIGHT, DesignTokens.Radius.CARD)
@@ -86,23 +114,28 @@ class DevGuideScreen(private val context: Context, private val onBack: () -> Uni
             addView(DesignKit.sectionTitle(c, "기록 (이 화면 안에만)"))
             addView(log)
         }
+        sensorSwitch.isChecked = state.sensorOn && sensor.available // 리스너를 달기 전에(여기서 센서를 켜지 않음)
         sensorSwitch.setOnCheckedChangeListener { _, on ->
-            if (on) { if (!sensor.start()) sensorSwitch.isChecked = false else note("센서 켬") }
-            else { sensor.stop(); note("센서 끔") }
+            if (on) {
+                if (!sensor.start()) sensorSwitch.isChecked = false else { state.sensorOn = true; note("센서 켬") }
+            } else { sensor.stop(); state.sensorOn = false; note("센서 끔") }
         }
         root = object : FrameLayout(c) {
             override fun onAttachedToWindow() {
                 super.onAttachedToWindow()
-                attachGuide()
+                attachGuide() // 3D는 보존하지 않고 새로 만든다
+                if (state.sensorOn && !sensor.running) sensor.start() // 켜져 있던 경우에만, 한 번
                 handler.post(ticker)
             }
             override fun onDetachedFromWindow() {
                 handler.removeCallbacks(ticker)
-                sensor.stop()
-                detachGuide()
+                scope.coroutineContext.cancelChildren()
+                sensor.stop() // 이전 화면의 리스너 해제(보존 상태의 sensorOn은 그대로)
+                detachGuide() // 떼면 Filament 엔진·모델 해제
                 super.onDetachedFromWindow()
             }
         }.apply { addView(DesignKit.scrollPage(c, page)) }
+        renderLog()
         loadCandidates()
     }
 
@@ -143,7 +176,7 @@ class DevGuideScreen(private val context: Context, private val onBack: () -> Uni
     private fun loadCandidates() {
         scope.launch {
             val load = candidates.load()
-            root.post { showCandidates(load) }
+            root.post { if (root.isAttachedToWindow) showCandidates(load) } // 분리된 화면에는 반영하지 않음
         }
     }
 
@@ -188,11 +221,16 @@ class DevGuideScreen(private val context: Context, private val onBack: () -> Uni
         orientation.reset()
     }
 
-    private val lines = ArrayDeque<String>()
+    /** 기록은 보존 상태에 쌓는다(회전 뒤에도 남음). */
     private fun note(line: String) {
-        lines.addFirst(line)
-        while (lines.size > 20) lines.removeLast()
-        log.text = lines.joinToString("\n")
+        state.record(line)
+        renderLog()
+    }
+
+    private fun renderLog() {
+        if (shownLogVersion == state.logVersion) return
+        shownLogVersion = state.logVersion
+        log.text = state.lines.joinToString("\n")
     }
 
     private fun sourceLabel(s: TargetSource?) = when (s) {
