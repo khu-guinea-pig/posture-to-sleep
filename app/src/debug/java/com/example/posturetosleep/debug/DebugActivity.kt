@@ -335,6 +335,12 @@ class DebugActivity : Activity() {
             appendLine("샘플 저장: ${if (rec.sampleGate.allowed) "조건 충족" else "안 함 - ${rec.sampleGate.reason?.label}"}")
             appendLine("  화면 이벤트 저장: ${if (rec.eventGate.allowed) "조건 충족" else "안 함 - ${rec.eventGate.reason?.label}"}")
             appendLine("  중력 센서 문제: ${rec.sensorProblem ?: "없음"}")
+            val trig = DeviceInputs.triggerStatus.value
+            appendLine()
+            appendLine("트리거: ${if (trig.satisfied) "충족" else "미충족"}  누적 ${trig.accumulatedMs / 1000}초 / 300초")
+            appendLine("  ${trig.blocked?.let { "지금 깨진 조건: ${it.label}" } ?: "지금 모든 조건 충족"}")
+            appendLine("  조도 중앙값(10초): ${trig.medianLux?.let { "%.1f lux (기준 3 미만)".format(it) } ?: "없음"}")
+            appendLine()
             appendLine("  보류 중 샘플: ${rec.heldSamples}  (화면 꺼짐 후 30초 유예)")
             appendLine("  이번 실행 저장: 샘플 ${rec.savedSamples}, 이벤트 ${rec.savedEvents}")
             appendLine("  DB 전체: 샘플 ${dbSampleCount}, 이벤트 ${dbEventCount}")

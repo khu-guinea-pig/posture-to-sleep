@@ -30,6 +30,8 @@ import com.example.posturetosleep.recording.SampleRecorder
 import com.example.posturetosleep.recording.SensorProblem
 import com.example.posturetosleep.recording.SensorProblemDetector
 import com.example.posturetosleep.recording.TickInput
+import com.example.posturetosleep.trigger.TriggerEvaluator
+import com.example.posturetosleep.trigger.TriggerInput
 import java.time.LocalTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -94,6 +96,8 @@ class CollectionService : Service() {
         var lastSampleGate: GateDecision? = null
         val problemDetector = SensorProblemDetector()
         var lastSensorProblem: SensorProblem? = null
+        val triggerEvaluator = TriggerEvaluator()
+        var lastTriggerSatisfied = false
 
         val startedAt = SystemClock.elapsedRealtime()
         val session = SamplingSession(GravityBedClassifier { SystemClock.elapsedRealtime() })
@@ -136,6 +140,26 @@ class CollectionService : Service() {
                     )
                 )
                 DeviceInputs.history.value = history.snapshot()
+
+                val trigger = triggerEvaluator.onTick(
+                    TriggerInput(
+                        nowMs = tickAt,
+                        phase = DeviceInputs.phase.value,
+                        localTime = LocalTime.now(),
+                        bedtime = recorderSettings.value.bedtime,
+                        wakeTime = recorderSettings.value.wakeTime,
+                        home = DeviceInputs.home.value,
+                        bed = result.bed,
+                        screenOn = sensorHub.screenOn.value,
+                        illuminanceLux = sensorHub.illuminanceLux.value?.value
+                    )
+                )
+                DeviceInputs.triggerStatus.value = trigger
+                DeviceInputs.triggerSatisfied.value = trigger.satisfied
+                if (trigger.satisfied != lastTriggerSatisfied) {
+                    lastTriggerSatisfied = trigger.satisfied
+                    Log.i(TAG, if (trigger.satisfied) "트리거 충족" else "트리거 해제: ${trigger.blocked?.label}")
+                }
 
                 try {
                     val status = recorder.onTick(
@@ -183,7 +207,8 @@ class CollectionService : Service() {
                         "screen=${if (sensorHub.screenOn.value) "on" else "off"} " +
                         "lux=${sensorHub.illuminanceLux.value?.value} " +
                         "saved=${DeviceInputs.recorderStatus.value.savedSamples}/${DeviceInputs.recorderStatus.value.savedEvents} " +
-                        "held=${DeviceInputs.recorderStatus.value.heldSamples}")
+                        "held=${DeviceInputs.recorderStatus.value.heldSamples} " +
+                        "trigger=${trigger.accumulatedMs / 1000}s/${trigger.blocked?.name ?: "OK"}")
                 }
                 delay((TICK_MS - (SystemClock.elapsedRealtime() - tickAt)).coerceAtLeast(0L))
             }
