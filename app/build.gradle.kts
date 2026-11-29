@@ -15,6 +15,19 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+
+        // 서버 주소·publishable key는 커밋하지 않고 사용자 수준 gradle.properties 또는 환경 변수에서 읽는다.
+        // 없으면 빈 값이 되어 서버 호출을 건너뛴다. secret/service_role 키는 넣지 않는다.
+        fun injected(name: String): String {
+            val raw = providers.gradleProperty(name).orElse(providers.environmentVariable(name)).orNull.orEmpty()
+            return "\"" + raw.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        }
+        buildConfigField("String", "SUPABASE_URL", injected("SUPABASE_URL"))
+        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", injected("SUPABASE_PUBLISHABLE_KEY"))
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {
@@ -51,5 +64,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
 }

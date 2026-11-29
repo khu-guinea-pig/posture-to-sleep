@@ -55,6 +55,10 @@
 
 Android SDK와 JDK 21을 설치한 뒤 `./gradlew :app:assembleDebug`로 빌드한다. 현재 화면에는 준비 메시지만 표시하며 센서 수집, 화면 개입, 로컬 저장, Supabase 연결은 아직 구현하지 않았다.
 
+## Supabase 연결 주입
+
+서버 주소와 publishable key는 코드에 넣지 않고 빌드 때 `BuildConfig.SUPABASE_URL`·`SUPABASE_PUBLISHABLE_KEY`로 주입한다. 사용자 수준 `~/.gradle/gradle.properties`(또는 `GRADLE_USER_HOME`의 같은 파일)에 `SUPABASE_URL=https://<project-ref>.supabase.co`, `SUPABASE_PUBLISHABLE_KEY=<publishable key>`를 적거나 같은 이름의 환경 변수로 준다. 값이 없으면 빈 문자열이 되어 서버 호출을 건너뛴다. secret/service_role 키는 어디에도 두지 않는다.
+
 ## Supabase 스키마 관리
 
 DB 스키마의 변경 이력은 `supabase/migrations/`의 SQL 파일로 관리한다. Supabase GitHub 통합의 작업 디렉터리는 저장소 루트(`.`)이며, `main`에 병합된 새 마이그레이션을 운영 프로젝트에 적용하도록 설정할 수 있다. 이 방식에는 별도 GitHub Action이 필요하지 않다. 첫 앱 스키마 SQL은 `supabase/migrations/20261125105644_initial_schema.sql`에 작성되어 있으며, 원격 적용 여부는 별도로 확인해야 한다.
