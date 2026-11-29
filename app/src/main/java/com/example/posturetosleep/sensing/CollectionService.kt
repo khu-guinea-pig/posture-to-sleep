@@ -4,15 +4,21 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.location.LocationManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import com.example.posturetosleep.core.GravityBedClassifier
+import com.example.posturetosleep.core.HomeState
+import com.example.posturetosleep.data.local.createLocalSettingsStore
+import com.example.posturetosleep.location.GeofenceController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,6 +39,7 @@ class CollectionService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var hub: SensorHub? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var locationModeReceiver: BroadcastReceiver? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -56,6 +63,7 @@ class CollectionService : Service() {
         val sensorHub = SensorHub(this).also { hub = it }
         sensorHub.start()
         acquireWakeLock()
+        startGeofenceSync()
 
         val startedAt = SystemClock.elapsedRealtime()
         val session = SamplingSession(GravityBedClassifier { SystemClock.elapsedRealtime() })
@@ -115,7 +123,39 @@ class CollectionService : Service() {
         }
     }
 
+    /**
+     * 수집이 시작될 때 지오펜스가 등록되어 있게 하고, 위치 서비스를 껐다 켜면 다시 등록한다. 위치를 끄면
+     * 등록된 지오펜스가 지워지기 때문이다.
+     */
+    private fun startGeofenceSync() {
+        val controller = GeofenceController(this, createLocalSettingsStore(this))
+        scope.launch { controller.sync() }
+
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val enabled = context.getSystemService(LocationManager::class.java).isLocationEnabled
+                if (enabled) {
+                    scope.launch { controller.sync(force = true) }
+                } else {
+                    // 위치가 꺼지면 지오펜스 이벤트가 오지 않는다. 오래된 HOME이 남지 않게 알 수 없음으로 돌린다.
+                    DeviceInputs.home.value = HomeState.UNKNOWN
+                    GeofenceController.markRegistrationLost()
+                    Log.i(TAG, "위치 꺼짐: 집 안 여부 UNKNOWN")
+                }
+            }
+        }
+        locationModeReceiver = receiver
+        val filter = IntentFilter(LocationManager.MODE_CHANGED_ACTION)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(receiver, filter)
+        }
+    }
+
     override fun onDestroy() {
+        locationModeReceiver?.let { unregisterReceiver(it) }
+        locationModeReceiver = null
         scope.cancel()
         hub?.stop()
         hub = null
