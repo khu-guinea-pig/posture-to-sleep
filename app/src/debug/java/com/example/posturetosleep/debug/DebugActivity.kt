@@ -25,8 +25,10 @@ import com.example.posturetosleep.data.local.createLocalSettingsStore
 import com.example.posturetosleep.location.GeofenceController
 import com.example.posturetosleep.location.HomeGeofenceRules
 import com.example.posturetosleep.location.await
+import com.example.posturetosleep.sensing.AlarmStateStore
 import com.example.posturetosleep.sensing.CollectionService
 import com.example.posturetosleep.sensing.DeviceInputs
+import com.example.posturetosleep.sensing.ServiceAlarms
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
@@ -53,6 +55,9 @@ import java.util.Locale
  *   --es home here     현재 위치를 집으로 설정
  *   --es home other    현재 위치에서 약 1km 떨어진 곳을 집으로 설정
  *   --es home clear    집 해제
+ *   --ei alarm_start_min N --ei alarm_end_min M
+ *                      지금부터 N분 뒤에 켜지고 M분 뒤에 꺼지는 임시 취침 구간을 만들어 서비스 알람을 예약
+ *                      (참여자 ID·측정 단계도 설정. 알람이 시작한 서비스만 M분 뒤에 자동으로 멈춘다)
  */
 class DebugActivity : Activity() {
 
@@ -106,6 +111,10 @@ class DebugActivity : Activity() {
             "단계 전환" to { scope.launch { DebugTestSetup.cyclePhase(this@DebugActivity) } },
             "DB 비우기" to { scope.launch { DebugTestSetup.clearDb(this@DebugActivity) } }
         ))
+        root.addView(buttonRow(
+            "알람 시험 2분/5분" to { startTempWindow(2, 5) },
+            "알람 시험 1분/3분" to { startTempWindow(1, 3) }
+        ))
 
         graphView = GraphView(this)
         statusView = TextView(this).apply {
@@ -147,6 +156,9 @@ class DebugActivity : Activity() {
         if (intent.getBooleanExtra(EXTRA_TEST_SETUP, false)) {
             scope.launch { DebugTestSetup.applyTestSettings(this@DebugActivity) }
         }
+        val alarmStart = intent.getIntExtra(EXTRA_ALARM_START_MIN, 0)
+        val alarmEnd = intent.getIntExtra(EXTRA_ALARM_END_MIN, 0)
+        if (alarmStart > 0 || alarmEnd > 0) startTempWindow(alarmStart, alarmEnd)
         if (intent.getBooleanExtra(EXTRA_CLEAR_DB, false)) {
             scope.launch { DebugTestSetup.clearDb(this@DebugActivity) }
         }
@@ -159,6 +171,23 @@ class DebugActivity : Activity() {
             "here" -> setHome(HomeTarget.HERE)
             "other" -> setHome(HomeTarget.OTHER)
             "clear" -> setHome(HomeTarget.CLEAR)
+        }
+    }
+
+    private fun startTempWindow(startInMin: Int, endInMin: Int) {
+        if (startInMin < 1 || endInMin <= startInMin) {
+            toast("alarm_start_min은 1 이상, alarm_end_min은 그보다 커야 합니다")
+            return
+        }
+        // 알람이 서비스를 시작할 때 알림이 보이도록 권한을 미리 받아 둔다
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
+        }
+        scope.launch {
+            DebugTestSetup.applyTempWindow(this@DebugActivity, startInMin, endInMin)
+            toast("${startInMin}분 뒤 시작, ${endInMin}분 뒤 종료로 알람을 예약했습니다")
         }
     }
 
@@ -298,6 +327,18 @@ class DebugActivity : Activity() {
             appendLine("수집: ${if (d.running) "실행 중" else "중지"}  (경과 %d:%02d:%02d)".format(
                 elapsedSec / 3600, elapsedSec % 3600 / 60, elapsedSec % 60
             ))
+            appendLine("  시작 방식: " + when {
+                !d.running -> "-"
+                AlarmStateStore.isAutoStarted(this@DebugActivity) -> "알람 (기상 시각에 자동 종료)"
+                else -> "수동 (자동 종료 안 함)"
+            })
+            val alarms = ServiceAlarms.scheduled(this@DebugActivity)
+            val alarmClock = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault())
+            appendLine("서비스 알람")
+            appendLine("  다음 시작: ${alarms.startAtMs?.let { alarmClock.format(Date(it)) } ?: "예약 없음"}")
+            appendLine("  다음 종료: ${alarms.endAtMs?.let { alarmClock.format(Date(it)) } ?: "예약 없음"}")
+            appendLine("  종류: ${if (alarms.startAtMs == null) "-" else if (alarms.exact) "정확" else "근사"}" +
+                "  (정확한 알람 허용: ${yesNo(ServiceAlarms.canScheduleExact(this@DebugActivity))})")
             appendLine()
             appendLine("중력 x/y/z (m/s²)")
             appendLine(if (g == null) "  없음" else "  %.2f / %.2f / %.2f".format(g.x, g.y, g.z))
@@ -367,5 +408,7 @@ class DebugActivity : Activity() {
         const val EXTRA_TEST_SETUP = "test_setup"
         const val EXTRA_PHASE = "phase"
         const val EXTRA_CLEAR_DB = "clear_db"
+        const val EXTRA_ALARM_START_MIN = "alarm_start_min"
+        const val EXTRA_ALARM_END_MIN = "alarm_end_min"
     }
 }

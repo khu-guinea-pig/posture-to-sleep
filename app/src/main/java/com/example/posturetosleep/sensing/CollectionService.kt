@@ -47,8 +47,10 @@ import kotlinx.coroutines.launch
  * 센서 수집을 백그라운드에서도 유지하는 포그라운드 서비스.
  *
  * 1초마다 최신 중력 값으로 침대 판정용 윈도우를 갱신해 [DeviceInputs]에 내보낸다. 화면이 꺼져도 CPU가
- * 잠들지 않게 부분 웨이크락을 잡는다(배터리 영향은 실기기로 확인). 이번 단계에서는 시작·중지를 사람이
- * 직접 하고, 샘플은 DB에 저장하지 않는다.
+ * 잠들지 않게 부분 웨이크락을 잡는다(배터리 영향은 실기기로 확인).
+ *
+ * 시작 방식은 두 가지다. 알람([ServiceAlarms])이 취침 30분 전에 시작한 서비스는 [EXTRA_AUTO_START]가 붙어
+ * 있어 기상 시각의 종료 알람이 멈춘다. 디버그 화면·adb로 사람이 직접 시작한 서비스는 자동으로 멈추지 않는다.
  */
 class CollectionService : Service() {
 
@@ -71,6 +73,14 @@ class CollectionService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // 알람 시작 표시: 새로 시작할 때만 intent를 따르고, 이미 수집 중이면 수동 시작만 표시를 지운다
+        // (수동으로 켠 서비스를 알람 시작이 덮어써 기상 때 멈추게 되면 안 된다). intent가 null이면 시스템이
+        // 되살린 것이라 이전 표시를 그대로 둔다.
+        if (intent != null) {
+            val auto = intent.getBooleanExtra(EXTRA_AUTO_START, false)
+            if (hub == null) AlarmStateStore.setAutoStarted(this, auto)
+            else if (!auto) AlarmStateStore.setAutoStarted(this, false)
+        }
         if (hub == null) startCollecting()
         return START_STICKY
     }
@@ -253,6 +263,7 @@ class CollectionService : Service() {
         hub = null
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = null
+        AlarmStateStore.setAutoStarted(this, false)
         DeviceInputs.clearSensed()
         DeviceInputs.diagnostics.value = DeviceInputs.diagnostics.value.copy(running = false)
         Log.i(TAG, "수집 중지")
@@ -292,8 +303,13 @@ class CollectionService : Service() {
         private const val LOG_EVERY_TICKS = 10L
         private const val WAKE_LOCK_TIMEOUT_MS = 12 * 60 * 60 * 1000L
 
-        fun start(context: Context) {
-            context.startForegroundService(Intent(context, CollectionService::class.java))
+        /** 알람이 서비스를 시작했음을 알리는 extra. 이 서비스만 기상 시각에 자동으로 멈춘다. */
+        const val EXTRA_AUTO_START = "auto_start"
+
+        fun start(context: Context, auto: Boolean = false) {
+            context.startForegroundService(
+                Intent(context, CollectionService::class.java).putExtra(EXTRA_AUTO_START, auto)
+            )
         }
 
         fun stop(context: Context) {
