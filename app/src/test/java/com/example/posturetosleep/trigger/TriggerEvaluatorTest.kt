@@ -82,8 +82,8 @@ class TriggerEvaluatorTest {
     fun luxExactlyAtTheThresholdIsNotDark() {
         val sim = Sim()
 
-        assertEquals(TriggerBlock.LUX_NOT_DARK, sim.run(20, lux = 3f).blocked)
-        assertNull(Sim().run(20, lux = 2.9f).blocked)
+        assertEquals(TriggerBlock.LUX_NOT_DARK, sim.run(20, lux = 10f).blocked)
+        assertNull(Sim().run(20, lux = 9f).blocked)
     }
 
     @Test
@@ -216,10 +216,10 @@ class TriggerEvaluatorTest {
     @Test
     fun theMedianOfAnEvenWindowIsTheAverageOfTheMiddleTwo() {
         val sim = Sim()
-        repeat(5) { sim.run(1, lux = 1f) }
         repeat(5) { sim.run(1, lux = 5f) }
+        repeat(5) { sim.run(1, lux = 15f) }
 
-        assertEquals(3f, sim.last.medianLux)
+        assertEquals(10f, sim.last.medianLux)
         assertEquals(TriggerBlock.LUX_NOT_DARK, sim.last.blocked)
     }
 

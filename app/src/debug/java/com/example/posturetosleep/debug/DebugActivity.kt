@@ -339,7 +339,7 @@ class DebugActivity : Activity() {
             appendLine()
             appendLine("트리거: ${if (trig.satisfied) "충족" else "미충족"}  누적 ${trig.accumulatedMs / 1000}초 / 300초")
             appendLine("  ${trig.blocked?.let { "지금 깨진 조건: ${it.label}" } ?: "지금 모든 조건 충족"}")
-            appendLine("  조도 중앙값(10초): ${trig.medianLux?.let { "%.1f lux (기준 3 미만)".format(it) } ?: "없음"}")
+            appendLine("  조도 중앙값(10초): ${trig.medianLux?.let { "%.1f lux (기준 10 미만)".format(it) } ?: "없음"}")
             appendLine()
             appendLine("  보류 중 샘플: ${rec.heldSamples}  (화면 꺼짐 후 30초 유예)")
             appendLine("  이번 실행 저장: 샘플 ${rec.savedSamples}, 이벤트 ${rec.savedEvents}")

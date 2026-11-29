@@ -44,7 +44,7 @@ data class TriggerStatus(
  * 개입 시작 조건(`triggerSatisfied`)을 1초 틱마다 계산한다. Android에 의존하지 않는 순수 로직이다.
  *
  * 한 틱의 조건은 모두 만족해야 한다: 실험 단계 개입, 취침 30분 전 ~ 기상 시각, 집 안(`HOME`), 침대 판정
- * `IN_BED`, 화면 켜짐, 최근 10틱 조도 중앙값이 3 lux 미만. 침대 판정이 `UNKNOWN`이면(센서가 끊겼거나 막 시작해
+ * `IN_BED`, 화면 켜짐, 최근 10틱 조도 중앙값이 10 lux 미만. 침대 판정이 `UNKNOWN`이면(센서가 끊겼거나 막 시작해
  * 윈도우가 차지 않았을 때) 충족하지 않은 것으로 본다.
  *
  * 충족한 시간이 [requiredMs](5분) 쌓이면 트리거가 충족된다. 조건이 깨져도 [graceMs](30초) 안에 돌아오면 쌓은 시간을
@@ -114,7 +114,7 @@ class TriggerEvaluator(
         const val REQUIRED_MS = 5 * 60_000L
         const val GRACE_MS = 30_000L
         const val LUX_WINDOW_TICKS = 10
-        const val LUX_THRESHOLD = 3f
+        const val LUX_THRESHOLD = 10f
 
         /** 틱이 오래 멈췄다 돌아왔을 때 그 공백을 사용 시간으로 세지 않기 위한 한 번에 더할 수 있는 최대 간격. */
         private const val MAX_COUNTED_DELTA_MS = 2_000L
