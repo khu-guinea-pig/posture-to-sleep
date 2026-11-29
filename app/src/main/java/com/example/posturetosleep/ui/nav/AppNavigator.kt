@@ -12,6 +12,15 @@ package com.example.posturetosleep.ui.nav
  * - [save]/[restore]: 경로 [AppRoute.key] 목록으로 저장·복원한다. 화면 회전 대응(7단계)에서
  *   `Bundle.putStringArrayList`로 담는다. 개발자 화면은 [restore]의 `allowDevRoutes`가 false면 버린다.
  */
+/**
+ * 화면이 다른 화면을 열 때 쓰는 연결 지점(7단계). View가 아니라 **경로**로 연다 → 경로 목록만 저장하면 화면 회전 뒤
+ * 같은 화면을 다시 만들 수 있다. 구현은 Activity가 한다([AppNavigator.push]·뒤로 가기 규칙).
+ */
+interface RouteNavigator {
+    fun go(route: AppRoute)
+    fun back()
+}
+
 class AppNavigator(start: AppRoute = AppRoute.Splash) {
     private val stack = ArrayDeque<AppRoute>().apply { addLast(start) }
 

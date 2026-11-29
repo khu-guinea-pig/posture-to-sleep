@@ -4,17 +4,13 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.view.Gravity
 import android.view.View
-import com.example.posturetosleep.ui.candidate.CandidateListScreen
-import com.example.posturetosleep.ui.candidate.DevTestCandidates
 import com.example.posturetosleep.ui.design.DesignKit
 import com.example.posturetosleep.ui.design.DesignTokens
 import com.example.posturetosleep.ui.design.DesignTokens.Palette
 import com.example.posturetosleep.ui.home.DebugStatusSource
-import com.example.posturetosleep.ui.home.DeveloperModeScreen
 import com.example.posturetosleep.ui.home.NotConnectedDebugStatus
-import com.example.posturetosleep.ui.home.ParticipantNavigator
-import com.example.posturetosleep.ui.session.dev.DevInterventionScreen
-import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
+import com.example.posturetosleep.ui.nav.AppRoute
+import com.example.posturetosleep.ui.nav.RouteNavigator
 
 /**
  * 개발자 모드(6단계, 디버그 빌드 전용). 설정 탭 맨 아래 "개발자 모드" 한 줄로만 들어온다.
@@ -24,8 +20,8 @@ import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
  */
 class DevMenuScreen(
     private val context: Context,
-    private val store: BedtimeSettingsStore,
-    private val navigator: ParticipantNavigator,
+    /** 7단계: 시험 화면은 경로로 연다(회전 뒤 같은 시험 화면으로 돌아오게). 화면 생성은 AppScreens. */
+    private val navigator: RouteNavigator,
     private val status: DebugStatusSource = NotConnectedDebugStatus
 ) {
     private val c = context
@@ -87,13 +83,18 @@ class DevMenuScreen(
         root = DesignKit.scrollPage(c, page)
     }
 
-    private fun open(e: DevEntry) = when (e) {
-        DevEntry.INTERVENTION_FINAL -> navigator.open(DevInterventionScreen(c, store) { navigator.back() }.root)
-        DevEntry.CANDIDATES -> navigator.open(CandidateListScreen(c, DevTestCandidates(), navigator).root)
-        DevEntry.GUIDE_3D -> navigator.open(DevGuideScreen(c) { navigator.back() }.root)
-        DevEntry.LEGACY_FLOW -> navigator.openInterventionFlowTest()
-        DevEntry.LEGACY_POSTURE -> navigator.openPostureEffectTest()
-        DevEntry.LEGACY_DEV_MODE -> navigator.open(DeveloperModeScreen(c, status, navigator).root)
+    private fun open(e: DevEntry) = navigator.go(routeOf(e))
+
+    companion object {
+        /** 메뉴 항목 → 개발자 경로(모두 devOnly). */
+        fun routeOf(e: DevEntry): AppRoute = when (e) {
+            DevEntry.INTERVENTION_FINAL -> AppRoute.DevInterventionTest
+            DevEntry.CANDIDATES -> AppRoute.DevCandidateTest
+            DevEntry.GUIDE_3D -> AppRoute.DevGuideTest
+            DevEntry.LEGACY_FLOW -> AppRoute.DevFlowTest
+            DevEntry.LEGACY_POSTURE -> AppRoute.DevPostureTest
+            DevEntry.LEGACY_DEV_MODE -> AppRoute.DevLegacyMode
+        }
     }
 
     private fun valueRow(title: String, value: String) = DesignKit.listRow(c, title,

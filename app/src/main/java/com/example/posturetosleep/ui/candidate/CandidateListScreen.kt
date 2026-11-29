@@ -10,7 +10,8 @@ import com.example.posturetosleep.ui.design.DesignKit.BadgeKind
 import com.example.posturetosleep.ui.design.DesignTokens
 import com.example.posturetosleep.ui.design.DesignTokens.Palette
 import com.example.posturetosleep.ui.design.LineIconDrawable
-import com.example.posturetosleep.ui.home.ParticipantNavigator
+import com.example.posturetosleep.ui.nav.AppRoute
+import com.example.posturetosleep.ui.nav.RouteNavigator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,7 +29,9 @@ import kotlinx.coroutines.launch
 class CandidateListScreen(
     context: Context,
     private val repository: CandidateRepository,
-    private val navigator: ParticipantNavigator
+    private val navigator: RouteNavigator,
+    /** 7단계: 회전 전에 보고 있던 후보 ID(없으면 현재 목표 후보). */
+    initialFocus: String? = null
 ) {
     private val c = context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -36,7 +39,10 @@ class CandidateListScreen(
     private val body = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
     private val previewButton = DesignKit.outlineButton(c, "3D 자세 미리보기") { openPreview() }
     private var items: List<CandidateItem> = emptyList()
-    private var focusedId: String? = null
+    private var focusedId: String? = initialFocus
+
+    /** 지금 보고 있는 후보 ID(저장용). 선택 확정과 무관하다. */
+    val focusedCandidateId: String? get() = focusedId
 
     val root: View
 
@@ -122,7 +128,8 @@ class CandidateListScreen(
 
     private fun openPreview() {
         val item = items.firstOrNull { it.id == focusedId } ?: return
-        navigator.open(CandidatePreviewScreen(c, item, repository) { navigator.back() }.root)
+        // 7단계: 미리보기는 경로로 연다(경로에 후보 ID만). 시험 저장소면 시험 경로를 써서 실제 후보 경로와 섞지 않는다.
+        navigator.go(if (repository.isTest) AppRoute.DevCandidatePreview(item.id) else AppRoute.CandidatePreview(item.id))
     }
 
     companion object {

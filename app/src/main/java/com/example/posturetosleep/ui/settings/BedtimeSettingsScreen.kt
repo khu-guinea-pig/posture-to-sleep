@@ -32,9 +32,14 @@ class BedtimeSettingsScreen(
     private val step: Pair<Int, Int>? = null,
     /** 온보딩에서 이전 화면으로(상단 ‹). null이면 설정 화면은 [onCancel], 온보딩은 숨김. */
     private val onBack: (() -> Unit)? = null,
+    /** 7단계: 회전 전 입력 중이던 값(저장하지 않은 draft). 없으면 저장소 값으로 시작. */
+    initialDraft: BedtimeSettings? = null,
     private val onDone: (BedtimeSettings) -> Unit
 ) {
-    private var draft = store.load()
+    private var draft = initialDraft ?: store.load()
+
+    /** 지금 입력 중인 값(저장 전). 화면 회전 때 Bundle에 담는다(7단계). */
+    fun currentDraft(): BedtimeSettings = draft
     private val bedtimeField = TimeWheelField(context, "목표 취침 시각", "선택해 주세요",
         suggestion = { null }, onClear = null, display = BedtimeSettings::formatBedtime) { draft = draft.copy(commonBedtime = it); render() }
     private val wakeField = TimeWheelField(context, "기상 시각", "선택해 주세요",

@@ -85,6 +85,9 @@ class ParticipantIdScreen(
         render()
     }
 
+    /** 지금 입력 중인 문자열. 화면 회전 때 Bundle에 담는다(7단계). */
+    fun currentText(): String = input.text?.toString().orEmpty()
+
     private fun render() {
         val problem = ParticipantIdRule.problem(input.text.toString())
         check.visibility = if (problem == null) View.VISIBLE else View.INVISIBLE

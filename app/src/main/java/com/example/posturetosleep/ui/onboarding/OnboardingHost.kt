@@ -5,6 +5,7 @@ import android.view.View
 import android.widget.FrameLayout
 import com.example.posturetosleep.ui.nav.AppNavigator
 import com.example.posturetosleep.ui.nav.AppRoute
+import com.example.posturetosleep.ui.settings.BedtimeSettings
 import com.example.posturetosleep.ui.settings.BedtimeSettingsScreen
 import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
 
@@ -14,7 +15,9 @@ import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
  * - 스플래시 뒤: 이미 온보딩을 마쳤으면 바로 [onComplete], 아니면 아직 끝내지 않은 첫 화면부터.
  * - 권한 화면의 계속하기 → [registrar]로 등록 시도. 결과:
  *   연결 전([RegistrationStatus.NotConnected]) 또는 성공 → 완료, 중복 ID → ID 화면으로(빨간 안내), 실패 → 권한 화면에 안내.
- * - 저장은 기존 메모리 저장소(앱을 다시 켜면 초기화 — 알려진 한계). 화면 회전 보존은 7단계.
+ * - 저장은 기존 메모리 저장소(앱을 다시 켜면 초기화 — 알려진 한계).
+ * - 7단계(화면 회전): [saveRoutes]·[idDraft]·[bedtimeDraft]를 Activity가 Bundle에 담고, 다시 만들 때 [restoreRoutes]와
+ *   입력 중 값을 넘긴다. 입력 중 값은 그 화면을 처음 다시 그릴 때 한 번만 쓴다. 저장소 값은 바꾸지 않는다.
  */
 class OnboardingHost(
     private val context: Context,
@@ -22,6 +25,12 @@ class OnboardingHost(
     private val store: OnboardingStore,
     private val registrar: ParticipantRegistrar,
     private val permissions: PermissionStatusSource,
+    /** 7단계: 되살릴 온보딩 경로(이미 정리된 목록). null이면 스플래시부터. */
+    restoreRoutes: List<AppRoute>? = null,
+    /** 7단계: 회전 전 입력 중이던 참여자 ID. */
+    private var pendingIdDraft: String? = null,
+    /** 7단계: 회전 전 입력 중이던 수면 일정. */
+    private var pendingBedtimeDraft: BedtimeSettings? = null,
     /** 온보딩 완료. 등록 결과(연결 전·성공)를 함께 넘긴다. */
     private val onComplete: (RegistrationStatus) -> Unit
 ) {
@@ -31,11 +40,23 @@ class OnboardingHost(
     private var registrationError: String? = null
 
     val root: FrameLayout = FrameLayout(context)
+    private var idScreen: ParticipantIdScreen? = null
+    private var bedtimeScreen: BedtimeSettingsScreen? = null
 
     init {
         navigator.listener = { show(it) }
-        show(navigator.current)
+        if (restoreRoutes.isNullOrEmpty()) show(navigator.current)
+        else navigator.restore(restoreRoutes.map { it.key }, allowDevRoutes = false, fallback = AppRoute.Splash)
     }
+
+    /** 지금 온보딩 경로 목록(저장용). */
+    fun saveRoutes(): List<String> = navigator.save()
+
+    /** 지금 ID 화면이면 입력 중 문자열, 아니면 null. */
+    fun idDraft(): String? = idScreen?.takeIf { navigator.current == AppRoute.ParticipantId }?.currentText()
+
+    /** 지금 수면 일정 화면이면 입력 중 값, 아니면 null. */
+    fun bedtimeDraft(): BedtimeSettings? = bedtimeScreen?.takeIf { navigator.current == AppRoute.SleepSchedule }?.currentDraft()
 
     /** 시스템 뒤로 가기. 처리했으면 true, 첫 화면이면 false(앱이 종료 여부를 정함). */
     fun handleBack(): Boolean {
@@ -52,21 +73,23 @@ class OnboardingHost(
             }.root
             AppRoute.ParticipantId -> {
                 val p = store.load()
+                val draft = pendingIdDraft.also { pendingIdDraft = null }
                 ParticipantIdScreen(
-                    context, p.participantId, OnboardingFlow.stepOf(route),
+                    context, draft ?: p.participantId, OnboardingFlow.stepOf(route),
                     duplicateMessage = if (p.registration == RegistrationStatus.DuplicateId)
                         "이미 사용 중인 ID예요. 다른 ID를 입력해 주세요." else null,
                     onBack = { navigator.back() }
                 ) { id ->
                     store.save(OnboardingFlow.withParticipantId(store.load(), id))
                     navigator.push(AppRoute.SleepSchedule)
-                }.root
+                }.also { idScreen = it }.root
             }
             AppRoute.SleepSchedule -> BedtimeSettingsScreen(
                 context, bedtimeStore, onboarding = true,
                 step = OnboardingFlow.stepOf(route),
-                onBack = { navigator.back() }
-            ) { navigator.push(AppRoute.Permissions) }.root
+                onBack = { navigator.back() },
+                initialDraft = pendingBedtimeDraft.also { pendingBedtimeDraft = null }
+            ) { navigator.push(AppRoute.Permissions) }.also { bedtimeScreen = it }.root
             AppRoute.Permissions -> PermissionsScreen(
                 context, permissions, OnboardingFlow.stepOf(route), registrationError,
                 onBack = { navigator.back() }

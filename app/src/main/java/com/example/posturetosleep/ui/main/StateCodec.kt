@@ -27,7 +27,42 @@ data class SavedUiState(
     val participantIdDraft: String? = null,
     val bedtimeDraft: String? = null,
     val candidateFocus: String? = null
-)
+) {
+    /** Bundle에 옮기기 쉬운 값(String, ArrayList<String>)만 담은 Map. */
+    fun toMap(): Map<String, Any> = buildMap {
+        put(K_PHASE, phase.key)
+        put(K_ONBOARDING, ArrayList(onboardingRoutes))
+        put(K_MAIN, ArrayList(mainRoutes))
+        participantIdDraft?.let { put(K_ID, it) }
+        bedtimeDraft?.let { put(K_BEDTIME, it) }
+        candidateFocus?.let { put(K_FOCUS, it) }
+    }
+
+    companion object {
+        const val K_PHASE = "ui.phase"
+        const val K_ONBOARDING = "ui.onboarding.routes"
+        const val K_MAIN = "ui.main.routes"
+        const val K_ID = "ui.draft.participantId"
+        const val K_BEDTIME = "ui.draft.bedtime"
+        const val K_FOCUS = "ui.candidate.focus"
+        val STRING_KEYS = listOf(K_PHASE, K_ID, K_BEDTIME, K_FOCUS)
+        val LIST_KEYS = listOf(K_ONBOARDING, K_MAIN)
+
+        /** [toMap]의 반대. 단계가 없거나 형식이 다르면 null(깨진 값 → 새로 시작). */
+        fun fromMap(map: Map<String, Any?>): SavedUiState? {
+            val phase = AppPhase.fromKey(map[K_PHASE] as? String) ?: return null
+            fun list(k: String): List<String> = (map[k] as? List<*>)?.filterIsInstance<String>().orEmpty()
+            return SavedUiState(
+                phase = phase,
+                onboardingRoutes = list(K_ONBOARDING),
+                mainRoutes = list(K_MAIN),
+                participantIdDraft = map[K_ID] as? String,
+                bedtimeDraft = map[K_BEDTIME] as? String,
+                candidateFocus = map[K_FOCUS] as? String
+            )
+        }
+    }
+}
 
 /** 저장 값 변환과 복원 판단. Android 의존 없음(2차에서 Bundle과 연결). */
 object StateCodec {
@@ -78,4 +113,27 @@ object StateCodec {
      */
     fun routesToRestore(keys: List<String>, allowDevRoutes: Boolean): List<AppRoute> =
         keys.mapNotNull { AppRoute.fromKey(it) }.filter { allowDevRoutes || !it.devOnly }
+
+    /** 메인(탭 이후) 화면으로 되살릴 수 있는 경로. 온보딩·스플래시·개입 상태 경로는 메인 기록에 두지 않는다. */
+    private fun isMainRoute(r: AppRoute): Boolean = r.onboardingStep == null &&
+        r != AppRoute.Splash && r != AppRoute.InterventionGuiding && r != AppRoute.InterventionObscuring
+
+    /**
+     * 저장된 메인 기록 → 되살릴 기록.
+     * - 모르는 경로, 온보딩·스플래시·개입 경로, (디버그가 아니면) 개발자 경로를 버린다.
+     * - 탭 첫 화면은 맨 아래 하나만 둔다(`AppNavigator.selectTab`은 기록을 비우고 탭을 맨 아래에 둔다).
+     * - 맨 아래가 탭이 아니면 홈을 붙인다. 남는 것이 없으면 [홈].
+     */
+    fun sanitizeMain(keys: List<String>, allowDevRoutes: Boolean): List<AppRoute> {
+        val routes = routesToRestore(keys, allowDevRoutes).filter { isMainRoute(it) }
+        val root = routes.firstOrNull()?.takeIf { it.tab != null } ?: AppRoute.Home
+        val rest = routes.dropWhile { it == root && it.tab != null }.filter { it.tab == null }
+        return listOf(root) + rest
+    }
+
+    /** 저장된 온보딩 기록 → 되살릴 기록. 스플래시와 온보딩 단계 경로만 남긴다. 남는 것이 없으면 [스플래시]. */
+    fun sanitizeOnboarding(keys: List<String>): List<AppRoute> {
+        val routes = keys.mapNotNull { AppRoute.fromKey(it) }.filter { it == AppRoute.Splash || it.onboardingStep != null }
+        return routes.ifEmpty { listOf(AppRoute.Splash) }
+    }
 }
