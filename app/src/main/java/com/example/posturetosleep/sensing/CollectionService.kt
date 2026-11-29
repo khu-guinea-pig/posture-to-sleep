@@ -23,6 +23,7 @@ import com.example.posturetosleep.core.ScreenOffTimer
 import com.example.posturetosleep.core.SessionState
 import com.example.posturetosleep.core.SystemAppClock
 import com.example.posturetosleep.core.UuidIdGenerator
+import com.example.posturetosleep.data.PhaseSync
 import com.example.posturetosleep.data.local.AppDatabase
 import com.example.posturetosleep.data.local.createLocalSettingsStore
 import com.example.posturetosleep.location.GeofenceController
@@ -111,6 +112,7 @@ class CollectionService : Service() {
             }
         }
         scope.launch { db.phaseCacheDao().observe().collect { DeviceInputs.phase.value = it?.phase } }
+        scope.launch { PhaseSync.refreshPeriodically(this@CollectionService) } // 서버 단계 조회: 시작 직후와 30분마다
         var lastSampleGate: GateDecision? = null
         val problemDetector = SensorProblemDetector()
         var lastSensorProblem: SensorProblem? = null
