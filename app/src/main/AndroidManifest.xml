@@ -8,6 +8,11 @@
     <!-- 화면이 꺼진 동안에도 1초 간격 수집이 끊기지 않게 CPU를 깨워 둔다 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- 집 위치 반경 100m 지오펜스. 앱이 꺼진 동안의 진입·이탈을 받으려면 백그라운드 위치가 필요하다 -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+
     <application
         android:label="@string/app_name"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
@@ -19,6 +24,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".location.GeofenceReceiver"
+            android:exported="false" />
 
         <service
             android:name=".sensing.CollectionService"

@@ -5,6 +5,7 @@ import com.example.posturetosleep.core.BedState
 import com.example.posturetosleep.core.ExperimentPhase
 import com.example.posturetosleep.core.GravityVector
 import com.example.posturetosleep.core.HomeState
+import com.example.posturetosleep.location.HomeDiagnostics
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** 수집 상태를 보여 주기 위한 진단 값. 디버그 화면과 로그에서 쓴다. */
@@ -32,6 +33,9 @@ object DeviceInputs : AppInputs {
     override val triggerSatisfied = MutableStateFlow(false)
 
     val diagnostics = MutableStateFlow(CollectionDiagnostics())
+
+    /** 지오펜스 상태. 집 좌표는 담지 않는다. */
+    val homeDiagnostics = MutableStateFlow(HomeDiagnostics())
 
     /** 최근 틱 기록. 디버그 그래프가 읽는다. */
     val history = MutableStateFlow<List<TickRecord>>(emptyList())
