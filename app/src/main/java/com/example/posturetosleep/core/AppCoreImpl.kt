@@ -5,6 +5,8 @@ import com.example.posturetosleep.data.local.EventType
 import com.example.posturetosleep.data.local.LocalSettingsStore
 import com.example.posturetosleep.data.local.SessionEndReason
 import com.example.posturetosleep.data.local.SessionEntity
+import com.example.posturetosleep.data.local.UtcTime
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,7 +32,9 @@ class AppCoreImpl(
     private val settings: LocalSettingsStore,
     private val scope: CoroutineScope,
     private val clock: AppClock = SystemAppClock,
-    private val ids: IdGenerator = UuidIdGenerator
+    private val ids: IdGenerator = UuidIdGenerator,
+    /** 취침 구간("당일")의 시작을 계산할 때 쓰는 시간대. */
+    private val zone: ZoneId = ZoneId.systemDefault()
 ) : AppCore {
 
     private val mutex = Mutex()
@@ -62,15 +66,22 @@ class AppCoreImpl(
             )
         }.stateIn(scope, SharingStarted.Eagerly, INITIAL_STATE)
 
-    /** 저장된 진행 중 세션을 복구하고, 입력이 바뀔 때마다 트리거를 평가하기 시작한다. */
+    /**
+     * 저장된 마지막 세션을 복구하고, 입력이 바뀔 때마다 트리거를 평가하기 시작한다. 진행 중(`ACTIVE`/`PAUSED`)
+     * 세션뿐 아니라 당일 취소·종료된 세션도 복구하되, 이미 새 취침 구간으로 넘어갔으면 비운다.
+     */
     suspend fun start() {
-        store.loadOpenSession()?.let { open ->
-            machine.value = MachineState(
-                session = open.state,
-                sessionId = open.sessionId,
-                stage = open.interventionStage,
-                startedAt = open.startedAt
-            )
+        mutex.withLock {
+            store.loadLatestSession()?.let { last ->
+                machine.value = MachineState(
+                    session = last.state,
+                    sessionId = last.sessionId,
+                    stage = last.interventionStage,
+                    startedAt = last.startedAt,
+                    endedAt = last.endedAt
+                )
+            }
+            clearIfNewDay()
         }
         scope.launch {
             combine(inputs.triggerSatisfied, inputs.phase, store.selectedTarget) { _, _, _ -> }
@@ -94,6 +105,10 @@ class AppCoreImpl(
      * 입력이 바뀌지 않는 경우에는 센서 틱 같은 주기 작업이 호출한다.
      */
     suspend fun evaluateTrigger() {
+        // 틱마다 불리므로, 평가할 필요가 없는 흔한 경우는 락을 잡기 전에 걸러낸다.
+        val m = machine.value
+        if (!inputs.triggerSatisfied.value || m.session != SessionState.IDLE) return
+        if (m.retryNotBeforeMs?.let { clock.elapsedMs() < it } == true) return
         mutex.withLock {
             if (!inputs.triggerSatisfied.value) return@withLock
             val participantId = participantId() ?: return@withLock
@@ -109,10 +124,33 @@ class AppCoreImpl(
         }
     }
 
-    /** 새 날이 시작될 때 호출해 당일 취소·종료된 세션을 비운다(날짜 경계 정의는 다음 작업). */
+    /** 당일 취소·종료된 세션을 무조건 비운다. 보통은 시점을 스스로 판단하는 [refreshDay]를 쓴다. */
     suspend fun resetForNewDay() {
         mutex.withLock { machine.value = SessionMachine.resetForNewDay(machine.value) }
     }
+
+    /**
+     * 당일 취소·종료된 세션이 이전 취침 구간의 것이면 비운다. "당일"은 취침 구간 하나이고 새 구간은 목표
+     * 취침 시각 30분 전에 시작한다([SleepDay]). 틱마다 불러도 되도록 해당 상태가 아니면 바로 돌아온다.
+     */
+    suspend fun refreshDay() {
+        if (!machine.value.isEnded()) return
+        mutex.withLock { clearIfNewDay() }
+    }
+
+    /** 호출하는 쪽이 [mutex]를 잡고 있어야 한다. */
+    private suspend fun clearIfNewDay() {
+        val m = machine.value
+        if (!m.isEnded()) return
+        val endedAt = m.endedAt?.let(UtcTime::parse) ?: return
+        val bedtime = settings.settings.first().targetBedtime ?: return
+        val nowLocal = UtcTime.parse(clock.nowUtc()).atZone(zone).toLocalDateTime()
+        val windowStart = SleepDay.currentWindowStart(nowLocal, bedtime).atZone(zone).toInstant()
+        if (endedAt.isBefore(windowStart)) machine.value = SessionMachine.resetForNewDay(m)
+    }
+
+    private fun MachineState.isEnded() =
+        session == SessionState.CANCELLED_TODAY || session == SessionState.CLOSED
 
     private suspend fun participantId(): String? = settings.settings.first().participantId
 
@@ -131,7 +169,7 @@ class AppCoreImpl(
         val events = result.events.map { it.toEntity(participantId, context.nowUtc) }
         // 저장이 성공한 뒤에만 상태를 발행해, 저장에 실패하면 상태와 기록이 어긋나지 않게 한다.
         store.saveTransition(result.toSessionEntity(participantId, context.nowUtc), events)
-        machine.value = result.state
+        machine.value = if (result.state.isEnded()) result.state.copy(endedAt = context.nowUtc) else result.state
     }
 
     private suspend fun selectTarget(participantId: String, command: AppCommand.CandidateSelected) {

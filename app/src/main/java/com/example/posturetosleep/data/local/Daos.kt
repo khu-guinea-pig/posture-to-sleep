@@ -80,6 +80,10 @@ interface SessionDao {
     @Query("SELECT * FROM session WHERE sessionId = :sessionId")
     suspend fun find(sessionId: String): SessionEntity?
 
+    /** 상태와 상관없이 가장 최근에 시작한 세션(앱 재시작 후 복구용). */
+    @Query("SELECT * FROM session ORDER BY startedAt DESC LIMIT 1")
+    suspend fun findLatest(): SessionEntity?
+
     /** 아직 끝나지 않은 가장 최근 세션(앱 재시작 후 복구용). */
     @Query("SELECT * FROM session WHERE state IN (:openStates) ORDER BY startedAt DESC LIMIT 1")
     suspend fun findLatestOpen(

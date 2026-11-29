@@ -20,6 +20,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.time.LocalTime
+import java.time.ZoneOffset
 
 private class FakeInputs : AppInputs {
     override val home = MutableStateFlow(HomeState.HOME)
@@ -60,9 +62,7 @@ private class FakeCoreStore : CoreStore {
 
     override val selectedTarget: Flow<TargetPosture?> = target
     override suspend fun currentSelectedTarget() = target.value
-    override suspend fun loadOpenSession() = sessions.values.lastOrNull {
-        it.state == SessionState.ACTIVE || it.state == SessionState.PAUSED
-    }
+    override suspend fun loadLatestSession() = sessions.values.maxByOrNull { it.startedAt }
 
     override suspend fun saveTransition(session: SessionEntity?, events: List<EventEntity>) {
         if (session != null) sessions[session.sessionId] = session
@@ -92,7 +92,7 @@ class AppCoreImplTest {
         val settings: FakeSettings = FakeSettings(),
         val clock: FakeClock = FakeClock()
     ) {
-        val core = AppCoreImpl(inputs, store, settings, scope, clock, SequentialIds())
+        val core = AppCoreImpl(inputs, store, settings, scope, clock, SequentialIds(), ZoneOffset.UTC)
         val types get() = store.events.map { it.eventType }
     }
 
@@ -325,5 +325,148 @@ class AppCoreImplTest {
         assertEquals(sessionId, second.core.state.value.sessionId)
         second.core.dispatch(AppCommand.Resume)
         assertEquals(SessionState.ACTIVE, second.core.state.value.session)
+    }
+
+    // ---- 날짜 경계: 취침 구간 하나가 하루 ----
+    // 테스트 시계는 UTC 기준이고 기본 시각은 11-27 16:00이다. 목표 취침 23:00이면 구간은 22:30에 시작한다.
+
+    private fun Harness.setBedtime(time: LocalTime) {
+        settings.state.update { it.copy(targetBedtime = time) }
+    }
+
+    private suspend fun Harness.cancelToday() {
+        reachConfirmation()
+        core.dispatch(AppCommand.AcceptIntervention)
+        core.dispatch(AppCommand.CancelToday)
+    }
+
+    @Test
+    fun cancelledSessionSurvivesARestartWithinTheSameWindow() = runTest(UnconfinedTestDispatcher()) {
+        val store = FakeCoreStore()
+        val first = Harness(backgroundScope, store = store)
+        first.setBedtime(LocalTime.of(23, 0))
+        first.core.start()
+        first.cancelToday()
+        val sessionId = first.core.state.value.sessionId
+
+        val second = Harness(backgroundScope, store = store)
+        second.setBedtime(LocalTime.of(23, 0))
+        second.core.start()
+        second.inputs.triggerSatisfied.value = true
+        second.core.evaluateTrigger()
+
+        assertEquals(SessionState.CANCELLED_TODAY, second.core.state.value.session)
+        assertEquals(sessionId, second.core.state.value.sessionId)
+    }
+
+    @Test
+    fun closedSessionSurvivesARestartWithinTheSameWindow() = runTest(UnconfinedTestDispatcher()) {
+        val store = FakeCoreStore()
+        val first = Harness(backgroundScope, store = store)
+        first.setBedtime(LocalTime.of(23, 0))
+        first.core.start()
+        first.reachConfirmation()
+        first.core.dispatch(AppCommand.AcceptIntervention)
+        first.core.closeByScreenOffTimeout()
+
+        val second = Harness(backgroundScope, store = store)
+        second.setBedtime(LocalTime.of(23, 0))
+        second.core.start()
+
+        assertEquals(SessionState.CLOSED, second.core.state.value.session)
+    }
+
+    @Test
+    fun refreshDayClearsAnEndedSessionWhenTheNextWindowStarts() = harnessTest { h ->
+        h.setBedtime(LocalTime.of(23, 0))
+        h.cancelToday()
+
+        h.clock.utc = "2026-11-27T22:29:59.999Z"
+        h.core.refreshDay()
+        assertEquals(SessionState.CANCELLED_TODAY, h.core.state.value.session)
+
+        h.clock.utc = "2026-11-27T22:30:00.000Z"
+        h.core.refreshDay()
+        assertEquals(SessionState.IDLE, h.core.state.value.session)
+        assertNull(h.core.state.value.sessionId)
+    }
+
+    @Test
+    fun anEndedSessionLastsUntilTheNextWindowEvenAfterWakeTime() = harnessTest { h ->
+        h.setBedtime(LocalTime.of(23, 0))
+        h.clock.utc = "2026-11-27T23:30:00.000Z"
+        h.cancelToday()
+
+        // 다음 날 낮(기상 이후, 다음 구간 시작 전)에도 그대로다.
+        h.clock.utc = "2026-11-28T14:00:00.000Z"
+        h.core.refreshDay()
+
+        assertEquals(SessionState.CANCELLED_TODAY, h.core.state.value.session)
+    }
+
+    @Test
+    fun aSessionEndedOutsideAnyWindowIsClearedAtTheNextWindowStart() = harnessTest { h ->
+        h.setBedtime(LocalTime.of(23, 0))
+        h.clock.utc = "2026-11-27T14:00:00.000Z"
+        h.cancelToday()
+
+        h.clock.utc = "2026-11-27T22:30:00.000Z"
+        h.core.refreshDay()
+
+        assertEquals(SessionState.IDLE, h.core.state.value.session)
+    }
+
+    @Test
+    fun aWindowThatCrossesMidnightStartsThirtyMinutesBeforeBedtime() = harnessTest { h ->
+        h.setBedtime(LocalTime.of(0, 10)) // 구간은 전날 23:40에 시작한다
+        h.clock.utc = "2026-11-27T23:45:00.000Z"
+        h.cancelToday()
+
+        h.clock.utc = "2026-11-28T00:30:00.000Z"
+        h.core.refreshDay()
+        assertEquals(SessionState.CANCELLED_TODAY, h.core.state.value.session)
+
+        h.clock.utc = "2026-11-28T23:40:00.000Z"
+        h.core.refreshDay()
+        assertEquals(SessionState.IDLE, h.core.state.value.session)
+    }
+
+    @Test
+    fun restartAfterTheNextWindowStartedStartsClean() = runTest(UnconfinedTestDispatcher()) {
+        val store = FakeCoreStore()
+        val first = Harness(backgroundScope, store = store)
+        first.setBedtime(LocalTime.of(23, 0))
+        first.core.start()
+        first.cancelToday()
+
+        val second = Harness(backgroundScope, store = store)
+        second.setBedtime(LocalTime.of(23, 0))
+        second.clock.utc = "2026-11-28T22:30:00.000Z"
+        second.core.start()
+
+        assertEquals(SessionState.IDLE, second.core.state.value.session)
+        assertNull(second.core.state.value.sessionId)
+    }
+
+    @Test
+    fun refreshDayKeepsAnActiveSessionAndDoesNothingWithoutBedtime() = harnessTest { h ->
+        h.reachConfirmation()
+        h.core.dispatch(AppCommand.AcceptIntervention)
+        h.setBedtime(LocalTime.of(23, 0))
+        h.clock.utc = "2026-11-29T22:30:00.000Z"
+
+        h.core.refreshDay()
+
+        assertEquals(SessionState.ACTIVE, h.core.state.value.session)
+    }
+
+    @Test
+    fun endedSessionIsKeptWhenBedtimeIsUnknown() = harnessTest { h ->
+        h.cancelToday()
+        h.clock.utc = "2026-11-29T22:30:00.000Z"
+
+        h.core.refreshDay()
+
+        assertEquals(SessionState.CANCELLED_TODAY, h.core.state.value.session)
     }
 }
