@@ -3,17 +3,29 @@ package com.example.posturetosleep.debug
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import com.example.posturetosleep.data.local.HomeLocation
+import com.example.posturetosleep.data.local.LocalSettingsStore
+import com.example.posturetosleep.data.local.createLocalSettingsStore
+import com.example.posturetosleep.location.GeofenceController
+import com.example.posturetosleep.location.await
 import com.example.posturetosleep.sensing.CollectionService
 import com.example.posturetosleep.sensing.DeviceInputs
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,36 +35,47 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * 센서 수집 상태를 폰에서 눈으로 확인하는 임시 화면(debug 빌드 전용). 사용자용 화면이 아니다.
+ * 센서 수집과 지오펜스 상태를 폰에서 눈으로 확인하는 임시 화면(debug 빌드 전용). 사용자용 화면이 아니다.
  *
- * adb로도 조작할 수 있다.
- *   시작: adb shell am start -n com.example.posturetosleep/com.example.posturetosleep.debug.DebugActivity --ez start true
- *   중지: adb shell am start -n com.example.posturetosleep/com.example.posturetosleep.debug.DebugActivity --ez stop true
+ * adb로도 조작할 수 있다. 예) adb shell am start -n com.example.posturetosleep/com.example.posturetosleep.debug.DebugActivity <옵션>
+ *   --ez start true    수집 시작
+ *   --ez stop true     수집 중지
+ *   --es home here     현재 위치를 집으로 설정
+ *   --es home other    현재 위치에서 약 1km 떨어진 곳을 집으로 설정
+ *   --es home clear    집 해제
  */
 class DebugActivity : Activity() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var statusView: TextView
     private lateinit var graphView: GraphView
+    private lateinit var settings: LocalSettingsStore
+    private lateinit var geofence: GeofenceController
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val padding = (16 * resources.displayMetrics.density).toInt()
+        settings = createLocalSettingsStore(this)
+        geofence = GeofenceController(this, settings)
 
+        val density = resources.displayMetrics.density
+        val padding = (16 * density).toInt()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(padding, padding, padding, padding)
         }
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        buttons.addView(Button(this).apply {
-            text = "수집 시작"
-            setOnClickListener { startCollecting() }
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        buttons.addView(Button(this).apply {
-            text = "수집 중지"
-            setOnClickListener { CollectionService.stop(this@DebugActivity) }
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(buttons)
+        root.addView(buttonRow(
+            "수집 시작" to { startCollecting() },
+            "수집 중지" to { CollectionService.stop(this) }
+        ))
+        root.addView(buttonRow(
+            "여기를 집으로" to { setHome(HomeTarget.HERE) },
+            "1km 밖을 집으로" to { setHome(HomeTarget.OTHER) },
+            "집 해제" to { setHome(HomeTarget.CLEAR) }
+        ))
+        root.addView(buttonRow(
+            "위치 권한" to { requestLocationPermissions() },
+            "앱 설정 열기" to { openAppSettings() }
+        ))
 
         graphView = GraphView(this)
         statusView = TextView(this).apply {
@@ -62,13 +85,24 @@ class DebugActivity : Activity() {
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(
             graphView,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (GRAPH_HEIGHT_DP * resources.displayMetrics.density).toInt())
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (GRAPH_HEIGHT_DP * density).toInt())
         )
         content.addView(statusView)
         root.addView(ScrollView(this).apply { addView(content) })
         setContentView(root)
 
         handleIntent(intent)
+    }
+
+    private fun buttonRow(vararg buttons: Pair<String, () -> Unit>) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        for ((label, action) in buttons) {
+            addView(Button(this@DebugActivity).apply {
+                text = label
+                textSize = 12f
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -80,21 +114,91 @@ class DebugActivity : Activity() {
     private fun handleIntent(intent: Intent) {
         if (intent.getBooleanExtra(EXTRA_START, false)) startCollecting()
         if (intent.getBooleanExtra(EXTRA_STOP, false)) CollectionService.stop(this)
+        when (intent.getStringExtra(EXTRA_HOME)) {
+            "here" -> setHome(HomeTarget.HERE)
+            "other" -> setHome(HomeTarget.OTHER)
+            "clear" -> setHome(HomeTarget.CLEAR)
+        }
     }
 
     private fun startCollecting() {
         // Android 13 이상은 포그라운드 서비스 알림을 보이려면 알림 권한이 필요하다. 거부해도 수집은 시작한다.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-            android.content.pm.PackageManager.PERMISSION_GRANTED
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
         }
         CollectionService.start(this)
     }
 
+    // ---- 집 위치와 지오펜스 ----
+
+    private enum class HomeTarget { HERE, OTHER, CLEAR }
+
+    private fun setHome(target: HomeTarget) {
+        scope.launch {
+            if (target == HomeTarget.CLEAR) {
+                settings.update { it.copy(homeLocation = null) }
+                geofence.sync()
+                return@launch
+            }
+            if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                toast("먼저 위치 권한을 허용해 주세요")
+                return@launch
+            }
+            val here = currentLocation()
+            if (here == null) {
+                toast("현재 위치를 가져오지 못했습니다(위치 서비스 확인)")
+                return@launch
+            }
+            // 위도 0.009도는 약 1km. 같은 자리에서 AWAY를 확인하려고 일부러 떨어진 곳을 집으로 둔다.
+            val latitude = if (target == HomeTarget.OTHER) here.latitude + OFFSET_1KM_DEGREES else here.latitude
+            settings.update { it.copy(homeLocation = HomeLocation(latitude, here.longitude)) }
+            geofence.sync()
+        }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private suspend fun currentLocation() = try {
+        LocationServices.getFusedLocationProviderClient(this)
+            .getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, CancellationTokenSource().token)
+            .await()
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun requestLocationPermissions() {
+        when {
+            checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED ->
+                requestPermissions(
+                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                    REQ_LOCATION
+                )
+            checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED ->
+                // Android 11 이상에서는 이 요청이 시스템 설정 화면("항상 허용")으로 연결된다.
+                requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), REQ_BACKGROUND)
+            else -> toast("위치 권한이 모두 허용되어 있습니다")
+        }
+    }
+
+    private fun openAppSettings() {
+        startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+        )
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        scope.launch { geofence.sync() }
+    }
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+
+    // ---- 화면 갱신 ----
+
     override fun onStart() {
         super.onStart()
+        scope.launch { geofence.sync() } // 설정 화면에서 권한을 바꾸고 돌아온 경우를 반영한다
         scope.launch {
             while (isActive) {
                 statusView.text = render()
@@ -113,7 +217,9 @@ class DebugActivity : Activity() {
         val d = DeviceInputs.diagnostics.value
         val g = DeviceInputs.gravity.value
         val s = d.stats
-        val elapsedSec = if (d.running) (SystemClock.elapsedRealtime() - d.startedAtMs) / 1000 else 0
+        val h = DeviceInputs.homeDiagnostics.value
+        val now = SystemClock.elapsedRealtime()
+        val elapsedSec = if (d.running) (now - d.startedAtMs) / 1000 else 0
         return buildString {
             appendLine("수집: ${if (d.running) "실행 중" else "중지"}  (경과 %d:%02d:%02d)".format(
                 elapsedSec / 3600, elapsedSec % 3600 / 60, elapsedSec % 60
@@ -131,7 +237,13 @@ class DebugActivity : Activity() {
             appendLine("최대 간격 ${s.maxGapMs} ms  (정상은 약 1000)")
             appendLine()
             appendLine("센서: 중력 ${yesNo(d.gravitySensorAvailable)}  조도 ${yesNo(d.lightSensorAvailable)}")
-            appendLine("집 안 여부: ${DeviceInputs.home.value}  (지오펜스 미연결)")
+            appendLine()
+            appendLine("집 안 여부: ${DeviceInputs.home.value}")
+            appendLine("  지오펜스: ${if (h.registered) "등록됨 (반경 ${h.radiusMeters}m)" else "등록 안 됨"}  [${h.availability}]")
+            appendLine("  권한: 정확한 위치 ${yesNo(h.fineGranted)} / 백그라운드 위치 ${yesNo(h.backgroundGranted)}")
+            appendLine("  마지막 전환: ${h.lastTransition?.let { "$it (${(now - (h.lastTransitionAtMs ?: now)) / 1000}초 전)" } ?: "없음"}")
+            appendLine("  오류: ${h.lastError ?: "없음"}")
+            appendLine()
             appendLine("서버 단계: ${DeviceInputs.phase.value ?: "없음"}  (미연결)")
         }
     }
@@ -140,7 +252,12 @@ class DebugActivity : Activity() {
 
     companion object {
         private const val GRAPH_HEIGHT_DP = 360
+        private const val OFFSET_1KM_DEGREES = 0.009
+        private const val REQ_NOTIFICATIONS = 1
+        private const val REQ_LOCATION = 2
+        private const val REQ_BACKGROUND = 3
         const val EXTRA_START = "start"
         const val EXTRA_STOP = "stop"
+        const val EXTRA_HOME = "home"
     }
 }
