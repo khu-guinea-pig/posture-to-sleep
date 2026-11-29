@@ -20,9 +20,10 @@ import kotlinx.coroutines.flow.update
 /**
  * 저장된 집 위치로 반경 안/밖 지오펜스를 등록하고 [DeviceInputs.home]을 채운다.
  *
- * [sync]는 집 위치나 권한이 바뀐 뒤에 부른다. 같은 설정으로 이미 등록되어 있으면 아무것도 하지 않는다.
- * 새로 등록하면 첫 진입·이탈 판정이 올 때까지 집 안 여부는 `UNKNOWN`이다. 집 좌표는 이 기기 안에서만
- * 쓰고 로그에도 남기지 않는다.
+ * [sync]는 집 위치나 권한이 바뀐 뒤, 그리고 지오펜스가 지워질 수 있는 일(재부팅, 앱 업데이트, 위치 서비스
+ * 껐다 켜기) 뒤에 부른다. 같은 설정으로 이미 등록되어 있으면 아무것도 하지 않는다([sync]의 force가 true면
+ * 다시 등록한다). 새로 등록하면 첫 진입·이탈 판정이 올 때까지 집 안 여부는 `UNKNOWN`이다. 집 좌표는 이
+ * 기기 안에서만 쓰고 로그에도 남기지 않는다.
  */
 class GeofenceController(
     context: Context,
@@ -31,7 +32,7 @@ class GeofenceController(
     private val appContext = context.applicationContext
     private val client = LocationServices.getGeofencingClient(appContext)
 
-    suspend fun sync() {
+    suspend fun sync(force: Boolean = false) {
         val home = settings.settings.first().homeLocation
         val fine = granted(Manifest.permission.ACCESS_FINE_LOCATION)
         val background = granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
@@ -50,7 +51,7 @@ class GeofenceController(
             unregister()
             return
         }
-        if (registeredFor == home && DeviceInputs.homeDiagnostics.value.registered) return
+        if (!force && registeredFor == home && DeviceInputs.homeDiagnostics.value.registered) return
         register(home)
     }
 
@@ -117,11 +118,20 @@ class GeofenceController(
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
     )
 
-    private companion object {
-        const val REQUEST_CODE = 1001
+    companion object {
+        private const val REQUEST_CODE = 1001
 
         /** 지금 등록되어 있는 집 위치. 같은 설정으로 다시 등록하지 않기 위해 둔다. */
         @Volatile
-        var registeredFor: HomeLocation? = null
+        private var registeredFor: HomeLocation? = null
+
+        /**
+         * 위치 서비스가 지오펜스를 쓸 수 없다고 알린 경우(예: 위치 끔) 등록이 사라진 것으로 표시한다.
+         * 다음 [sync]가 다시 등록한다.
+         */
+        fun markRegistrationLost() {
+            registeredFor = null
+            DeviceInputs.homeDiagnostics.update { it.copy(registered = false) }
+        }
     }
 }

@@ -20,9 +20,13 @@ import com.example.posturetosleep.data.local.HomeLocation
 import com.example.posturetosleep.data.local.LocalSettingsStore
 import com.example.posturetosleep.data.local.createLocalSettingsStore
 import com.example.posturetosleep.location.GeofenceController
+import com.example.posturetosleep.location.HomeGeofenceRules
 import com.example.posturetosleep.location.await
 import com.example.posturetosleep.sensing.CollectionService
 import com.example.posturetosleep.sensing.DeviceInputs
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -33,6 +37,9 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * 센서 수집과 지오펜스 상태를 폰에서 눈으로 확인하는 임시 화면(debug 빌드 전용). 사용자용 화면이 아니다.
@@ -51,6 +58,11 @@ class DebugActivity : Activity() {
     private lateinit var graphView: GraphView
     private lateinit var settings: LocalSettingsStore
     private lateinit var geofence: GeofenceController
+
+    // 걸어다니며 반경을 확인하기 위한 현재 거리. 화면이 보일 때만 위치를 2초마다 받는다.
+    private var home: HomeLocation? = null
+    private var currentDistanceM: Int? = null
+    private var locationCallback: LocationCallback? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -199,6 +211,8 @@ class DebugActivity : Activity() {
     override fun onStart() {
         super.onStart()
         scope.launch { geofence.sync() } // 설정 화면에서 권한을 바꾸고 돌아온 경우를 반영한다
+        scope.launch { settings.settings.collect { home = it.homeLocation } }
+        startDistanceUpdates()
         scope.launch {
             while (isActive) {
                 statusView.text = render()
@@ -210,7 +224,29 @@ class DebugActivity : Activity() {
 
     override fun onStop() {
         scope.coroutineContext.cancelChildren()
+        locationCallback?.let { LocationServices.getFusedLocationProviderClient(this).removeLocationUpdates(it) }
+        locationCallback = null
         super.onStop()
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun startDistanceUpdates() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+        val callback = object : LocationCallback() {
+            override fun onLocationResult(result: LocationResult) {
+                val location = result.lastLocation ?: return
+                val h = home
+                currentDistanceM = h?.let {
+                    HomeGeofenceRules.distanceMeters(it.latitude, it.longitude, location.latitude, location.longitude).toInt()
+                }
+            }
+        }
+        locationCallback = callback
+        LocationServices.getFusedLocationProviderClient(this).requestLocationUpdates(
+            LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 2_000L).build(),
+            callback,
+            mainLooper
+        )
     }
 
     private fun render(): String {
@@ -241,8 +277,19 @@ class DebugActivity : Activity() {
             appendLine("집 안 여부: ${DeviceInputs.home.value}")
             appendLine("  지오펜스: ${if (h.registered) "등록됨 (반경 ${h.radiusMeters}m)" else "등록 안 됨"}  [${h.availability}]")
             appendLine("  권한: 정확한 위치 ${yesNo(h.fineGranted)} / 백그라운드 위치 ${yesNo(h.backgroundGranted)}")
-            appendLine("  마지막 전환: ${h.lastTransition?.let { "$it (${(now - (h.lastTransitionAtMs ?: now)) / 1000}초 전)" } ?: "없음"}")
+            val distance = currentDistanceM
+            appendLine("  현재 집까지 거리: ${if (distance == null) "-" else "${distance}m"}" +
+                (h.radiusMeters?.let { r -> distance?.let { d -> "  (반경 ${r}m ${if (d <= r) "안" else "밖"})" } } ?: ""))
             appendLine("  오류: ${h.lastError ?: "없음"}")
+            appendLine("  진입·이탈 기록 (알림이 온 순간의 집까지 거리)")
+            if (h.recentTransitions.isEmpty()) {
+                appendLine("    없음")
+            } else {
+                val clock = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+                for (t in h.recentTransitions.reversed()) {
+                    appendLine("    ${clock.format(Date(t.atWallMs))}  ${t.transition}  ${t.distanceMeters?.let { "${it}m" } ?: "?"}")
+                }
+            }
             appendLine()
             appendLine("서버 단계: ${DeviceInputs.phase.value ?: "없음"}  (미연결)")
         }
