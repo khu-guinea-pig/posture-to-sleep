@@ -33,6 +33,9 @@ object DeviceInputs : AppInputs {
 
     val diagnostics = MutableStateFlow(CollectionDiagnostics())
 
+    /** 최근 틱 기록. 디버그 그래프가 읽는다. */
+    val history = MutableStateFlow<List<TickRecord>>(emptyList())
+
     /** 수집이 멈췄을 때 센서에서 오는 값을 비운다. */
     fun clearSensed() {
         bed.value = BedState.UNKNOWN

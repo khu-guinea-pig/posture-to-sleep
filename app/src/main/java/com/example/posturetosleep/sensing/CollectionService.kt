@@ -59,6 +59,8 @@ class CollectionService : Service() {
 
         val startedAt = SystemClock.elapsedRealtime()
         val session = SamplingSession(GravityBedClassifier { SystemClock.elapsedRealtime() })
+        val history = TickHistory()
+        DeviceInputs.history.value = emptyList()
         DeviceInputs.diagnostics.value = CollectionDiagnostics(
             running = true,
             startedAtMs = startedAt,
@@ -83,6 +85,19 @@ class CollectionService : Service() {
                     illuminanceLux = sensorHub.illuminanceLux.value?.value,
                     screenOn = sensorHub.screenOn.value
                 )
+
+                history.add(
+                    TickRecord(
+                        atMs = tickAt,
+                        gravity = gravity,
+                        zMean = result.zMean,
+                        bed = result.bed,
+                        illuminanceLux = sensorHub.illuminanceLux.value?.value,
+                        screenOn = sensorHub.screenOn.value,
+                        gapMs = result.gapMs
+                    )
+                )
+                DeviceInputs.history.value = history.snapshot()
 
                 // 틱이 1초에서 크게 벗어나면(백그라운드에서 CPU가 잠들었을 때 등) 바로 알 수 있게 남긴다.
                 val gap = result.gapMs

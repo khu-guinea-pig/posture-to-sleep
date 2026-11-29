@@ -33,6 +33,7 @@ class DebugActivity : Activity() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var statusView: TextView
+    private lateinit var graphView: GraphView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,11 +54,18 @@ class DebugActivity : Activity() {
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(buttons)
 
+        graphView = GraphView(this)
         statusView = TextView(this).apply {
             typeface = Typeface.MONOSPACE
             textSize = 13f
         }
-        root.addView(ScrollView(this).apply { addView(statusView) })
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(
+            graphView,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (GRAPH_HEIGHT_DP * resources.displayMetrics.density).toInt())
+        )
+        content.addView(statusView)
+        root.addView(ScrollView(this).apply { addView(content) })
         setContentView(root)
 
         handleIntent(intent)
@@ -90,6 +98,7 @@ class DebugActivity : Activity() {
         scope.launch {
             while (isActive) {
                 statusView.text = render()
+                graphView.update(DeviceInputs.history.value, SystemClock.elapsedRealtime())
                 delay(500)
             }
         }
@@ -130,6 +139,7 @@ class DebugActivity : Activity() {
     private fun yesNo(value: Boolean) = if (value) "있음" else "없음"
 
     companion object {
+        private const val GRAPH_HEIGHT_DP = 360
         const val EXTRA_START = "start"
         const val EXTRA_STOP = "stop"
     }

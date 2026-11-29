@@ -13,7 +13,9 @@ data class TickResult(
     /** 이번 틱에 쓸 수 있는 최신 중력 값이 있었는지. */
     val gravityFresh: Boolean,
     /** 직전 틱과의 간격(ms). 첫 틱이면 null. */
-    val gapMs: Long?
+    val gapMs: Long?,
+    /** 윈도우가 가득 찼을 때의 z축 평균(m/s²). 침대 규칙이 임계값과 비교하는 값이다. 덜 찼으면 null. */
+    val zMean: Double? = null
 )
 
 data class SamplingStats(
@@ -62,7 +64,8 @@ class SamplingSession(
             maxGapMs = maxOf(stats.maxGapMs, gap ?: 0L),
             windowFill = window.size
         )
-        return TickResult(bed, fresh, gap)
+        val zMean = if (window.size == windowSize) window.sumOf { it.z } / windowSize else null
+        return TickResult(bed, fresh, gap, zMean)
     }
 
     fun stats(): SamplingStats = stats

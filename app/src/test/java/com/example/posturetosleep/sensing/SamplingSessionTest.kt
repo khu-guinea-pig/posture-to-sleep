@@ -35,6 +35,22 @@ class SamplingSessionTest {
     }
 
     @Test
+    fun zMeanIsOnlyReportedOnceTheWindowIsFull() {
+        val session = SamplingSession(RecordingClassifier())
+        var last: TickResult? = null
+
+        for (i in 0 until 9) last = session.onTick(Timed(GravityVector(0.0, 0.0, i.toDouble()), i * 1000L), i * 1000L)
+        assertNull(last!!.zMean)
+
+        last = session.onTick(Timed(GravityVector(0.0, 0.0, 9.0), 9_000L), 9_000L)
+        assertEquals(4.5, last.zMean!!, 1e-9) // (0+1+...+9) / 10
+
+        // 윈도우가 미끄러지면 가장 오래된 값(0)이 빠지고 10이 들어온다.
+        last = session.onTick(Timed(GravityVector(0.0, 0.0, 10.0), 10_000L), 10_000L)
+        assertEquals(5.5, last.zMean!!, 1e-9)
+    }
+
+    @Test
     fun staleGravityClearsTheWindow() {
         val classifier = RecordingClassifier()
         val session = SamplingSession(classifier)
