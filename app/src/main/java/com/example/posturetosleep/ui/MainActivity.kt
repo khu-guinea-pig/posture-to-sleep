@@ -8,6 +8,7 @@ import android.view.View
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import com.example.posturetosleep.ui.candidate.NotConnectedCandidates
 import com.example.posturetosleep.ui.home.ParticipantNavigator
 import com.example.posturetosleep.ui.main.MainShell
 import com.example.posturetosleep.ui.main.NotConnectedTargetPosture
@@ -113,7 +114,7 @@ class MainActivity : Activity() {
 
     private fun shell(): MainShell =
         MainShell(this, store, OnboardingParticipantInfo(onboardingStore), NotConnectedPermissions(this),
-            NotConnectedTargetPosture, navigator).also { shell = it }
+            NotConnectedTargetPosture, NotConnectedCandidates, navigator).also { shell = it }
 
     private val navigator = object : ParticipantNavigator {
         override fun open(view: View) = this@MainActivity.open(view)

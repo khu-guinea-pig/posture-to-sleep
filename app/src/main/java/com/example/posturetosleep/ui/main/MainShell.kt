@@ -6,6 +6,8 @@ import android.view.View
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import com.example.posturetosleep.ui.candidate.CandidateListScreen
+import com.example.posturetosleep.ui.candidate.CandidateRepository
 import com.example.posturetosleep.ui.design.DesignTokens.Palette
 import com.example.posturetosleep.ui.design.LineIconDrawable
 import com.example.posturetosleep.ui.design.TabBarView
@@ -30,11 +32,14 @@ class MainShell(
     info: ParticipantInfoSource,
     permissions: PermissionStatusSource,
     target: TargetPostureSource,
+    /** 일반 사용자 후보 경로(4단계). 지금은 [com.example.posturetosleep.ui.candidate.NotConnectedCandidates]. */
+    candidates: CandidateRepository,
     navigator: ParticipantNavigator
 ) {
     private val tabs = AppNavigator(AppRoute.Home)
     private val home = HomeDashboardScreen(context, store, info, target,
-        onEditBedtime = { navigator.editBedtime() }, onOpenSettings = { tabs.selectTab(AppTab.SETTINGS) })
+        onEditBedtime = { navigator.editBedtime() }, onOpenSettings = { tabs.selectTab(AppTab.SETTINGS) },
+        onOpenCandidates = { navigator.open(CandidateListScreen(context, candidates, navigator).root) })
     private val records = RecordsScreen(context) { tabs.selectTab(AppTab.SETTINGS) }
     private val settings = SettingsScreen(context, store, info, permissions, navigator)
     private val container = FrameLayout(context)

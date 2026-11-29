@@ -2,6 +2,9 @@ package com.example.posturetosleep.ui.main
 
 import android.content.Context
 import android.view.View
+import com.example.posturetosleep.ui.candidate.CandidateListModel
+import com.example.posturetosleep.ui.candidate.CandidateListScreen
+import com.example.posturetosleep.ui.candidate.DevTestCandidates
 import com.example.posturetosleep.ui.design.DesignKit
 import com.example.posturetosleep.ui.design.DesignTokens
 import com.example.posturetosleep.ui.design.DesignTokens.Palette
@@ -79,6 +82,12 @@ class SettingsScreen(
                 addView(DesignKit.listRow(c, "개발자 모드", "디버그 빌드 전용 시험·진단",
                     leading = LineIconDrawable.view(c, LineIconDrawable.Icon.CODE, Palette.TEXT)) {
                     navigator.open(DeveloperModeScreen(c, NotConnectedDebugStatus, navigator).root)
+                })
+                addView(DesignKit.divider(c))
+                // 4단계: 기존 시험 후보(FakeCandidateSource)로 후보 목록·3D 미리보기를 확인한다. 서버·A 상태·홈에 영향 없음.
+                addView(DesignKit.listRow(c, "후보 화면 시험", CandidateListModel.TEST_BANNER,
+                    leading = LineIconDrawable.view(c, LineIconDrawable.Icon.BED, Palette.TEXT)) {
+                    navigator.open(CandidateListScreen(c, DevTestCandidates(), navigator).root)
                 })
             }, DesignKit.cardParams(c))
         }

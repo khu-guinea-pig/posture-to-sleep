@@ -29,6 +29,7 @@ class HomeDashboardScreen(
     private val target: TargetPostureSource,
     private val onEditBedtime: () -> Unit,
     private val onOpenSettings: () -> Unit,
+    private val onOpenCandidates: () -> Unit,
     private val clock: () -> ZonedDateTime = { ZonedDateTime.now(SleepWindows.ZONE) }
 ) {
     private val content = DesignKit.page(context)
@@ -72,8 +73,9 @@ class HomeDashboardScreen(
 
         // 목표 자세 · 목표 시간 내 취침(연결 전)
         content.addView(DesignKit.card(c).apply {
+            // 누르면 후보 목록(4단계). 표시 값은 연결 전 그대로(시험 후보 선택은 여기에 반영하지 않는다).
             addView(DesignKit.listRow(c, "목표 자세", target.selectedLabel() ?: "선택 전 · 후보 준비 중",
-                leading = LineIconDrawable.view(c, LineIconDrawable.Icon.BED)))
+                leading = LineIconDrawable.view(c, LineIconDrawable.Icon.BED)) { onOpenCandidates() })
             addView(DesignKit.divider(c))
             addView(DesignKit.listRow(c, "목표 시간 내 취침", info.achievementSummary() ?: "집계 준비 중",
                 leading = LineIconDrawable.view(c, LineIconDrawable.Icon.CHECK_CIRCLE)))
