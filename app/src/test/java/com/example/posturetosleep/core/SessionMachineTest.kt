@@ -129,6 +129,19 @@ class SessionMachineTest {
     }
 
     @Test
+    fun resumeKeepsTheInterventionStage() {
+        // 개입 단계는 B가 정하는 값이다. 재개해도 A는 단계를 되돌리지 않으며, 가림 진행률과 지속 시간의
+        // 초기화는 B와 타이머의 몫이다. 단계를 바꾸고 싶으면 B가 StageChanged를 보낸다.
+        val p = SessionMachine.onCommand(active(InterventionStage.OBSCURING), AppCommand.Pause, ctx())!!
+        assertEquals(InterventionStage.OBSCURING, p.state.stage)
+
+        val r = SessionMachine.onCommand(p.state, AppCommand.Resume, ctx())!!
+
+        assertEquals(InterventionStage.OBSCURING, r.state.stage)
+        assertEquals(listOf(EventType.INTERVENTION_RESUMED), types(r))
+    }
+
+    @Test
     fun pauseAndResumeAreIgnoredInWrongStates() {
         assertNull(SessionMachine.onCommand(idle, AppCommand.Pause, ctx()))
         assertNull(SessionMachine.onCommand(paused, AppCommand.Pause, ctx()))
