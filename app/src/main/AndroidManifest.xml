@@ -1,4 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 센서 수집을 백그라운드에서 유지하는 포그라운드 서비스 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Android 13 이상에서 포그라운드 서비스 알림을 보여 주기 위해 필요하다 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 화면이 꺼진 동안에도 1초 간격 수집이 끊기지 않게 CPU를 깨워 둔다 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <application
         android:label="@string/app_name"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
@@ -10,5 +19,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".sensing.CollectionService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="취침 전 자세 연구 실험의 센서 수집" />
+        </service>
     </application>
 </manifest>
