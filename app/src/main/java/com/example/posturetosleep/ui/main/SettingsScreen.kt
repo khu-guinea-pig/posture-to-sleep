@@ -18,6 +18,7 @@ import com.example.posturetosleep.ui.home.phaseLabel
 import com.example.posturetosleep.ui.onboarding.PermissionStatusSource
 import com.example.posturetosleep.ui.onboarding.PermissionsScreen
 import com.example.posturetosleep.ui.onboarding.SplashScreen
+import com.example.posturetosleep.ui.session.dev.DevInterventionScreen
 import com.example.posturetosleep.ui.settings.BedtimeSettings
 import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
 
@@ -88,6 +89,12 @@ class SettingsScreen(
                 addView(DesignKit.listRow(c, "후보 화면 시험", CandidateListModel.TEST_BANNER,
                     leading = LineIconDrawable.view(c, LineIconDrawable.Icon.BED, Palette.TEXT)) {
                     navigator.open(CandidateListScreen(c, DevTestCandidates(), navigator).root)
+                })
+                addView(DesignKit.divider(c))
+                // 5단계: 최종 개입 화면(확인 시트·유도·가림)을 가짜 A로 시험한다. 실제 AppCore·서버·기록과 무관.
+                addView(DesignKit.listRow(c, "개입 화면 시험", "시험 흐름 · 기록·서버 저장 안 함",
+                    leading = LineIconDrawable.view(c, LineIconDrawable.Icon.CLOCK, Palette.TEXT)) {
+                    navigator.open(DevInterventionScreen(c, store) { navigator.back() }.root)
                 })
             }, DesignKit.cardParams(c))
         }

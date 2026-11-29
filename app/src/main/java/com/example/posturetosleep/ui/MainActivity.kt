@@ -5,6 +5,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -21,6 +23,8 @@ import com.example.posturetosleep.ui.onboarding.NotConnectedRegistrar
 import com.example.posturetosleep.ui.onboarding.OnboardingHost
 import com.example.posturetosleep.ui.onboarding.OnboardingParticipantInfo
 import com.example.posturetosleep.ui.onboarding.RegistrationStatus
+import com.example.posturetosleep.ui.session.InterventionHost
+import com.example.posturetosleep.ui.session.NotConnectedIntervention
 import com.example.posturetosleep.ui.settings.BedtimeSettingsScreen
 import com.example.posturetosleep.ui.settings.InMemoryBedtimeSettingsStore
 
@@ -30,6 +34,7 @@ import com.example.posturetosleep.ui.settings.InMemoryBedtimeSettingsStore
  *   [연결 지점] 등록은 A·C 연결 전이라 [NotConnectedRegistrar](기기 안에서만 완료, "서버 등록 연결 전" 표시).
  * - 온보딩을 마치면 참여자 홈(홈·내 프로필)을 보여 준다.
  * - 뒤로 가기: 이전 화면으로 돌아간다. 첫 화면에서는 2초 안에 한 번 더 눌러야 앱이 종료된다.
+ * - 개입 층([InterventionHost], 5단계): 모든 화면 위에 겹친다. A 연결 전([NotConnectedIntervention])이라 아무것도 띄우지 않는다.
  * [연결 지점] 설정·동의·ID 저장은 지금 메모리라 앱을 다시 실행하면 비어 있다(알려진 한계, A의 로컬 저장과 연결 예정).
  */
 class MainActivity : Activity() {
@@ -41,6 +46,9 @@ class MainActivity : Activity() {
     private val history = ArrayDeque<View>()
     private var lastBackAtMs = 0L
     private var backCallback: OnBackInvokedCallback? = null
+    /** 지금 화면을 담는 틀. 그 위에 개입 층을 겹친다. */
+    private lateinit var screenFrame: FrameLayout
+    private lateinit var intervention: InterventionHost
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,6 +61,14 @@ class MainActivity : Activity() {
         // 흑백을 켠 채 앱이 강제 종료됐을 때를 대비해 원래 색 보정 설정으로 되돌린다.
         // 우리가 켠 기록이 없거나 권한이 없으면 아무것도 하지 않는다.
         SystemGrayscaleOutput(this).restore()
+        screenFrame = FrameLayout(this)
+        val rootFrame = FrameLayout(this).apply {
+            addView(screenFrame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        // [연결 지점] A의 AppCore·C의 후보 연결 전: 개입 화면·명령·기록을 만들지 않는다.
+        intervention = InterventionHost(this, NotConnectedIntervention, NotConnectedCandidates, store, filterTarget = rootFrame)
+        rootFrame.addView(intervention.layer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        setContentView(rootFrame)
         showRoot(onboardingView())
     }
 
@@ -71,9 +87,10 @@ class MainActivity : Activity() {
     }
 
     private fun handleBack() {
+        if (intervention.handleBack()) return // 개입 확인 시트·종료 화면
         if (history.size > 1) {
             history.removeLast()
-            setContentView(history.last())
+            show(history.last())
             return
         }
         if (onboarding?.handleBack() == true) return // 온보딩 안에서 이전 단계로
@@ -91,7 +108,13 @@ class MainActivity : Activity() {
     /** 새 화면으로 이동(기록에 쌓는다). */
     private fun open(view: View) {
         history.addLast(view)
-        setContentView(view)
+        show(view)
+    }
+
+    private fun show(view: View) {
+        screenFrame.removeAllViews()
+        (view.parent as? ViewGroup)?.removeView(view)
+        screenFrame.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     }
 
     /** 기록을 비우고 첫 화면으로 둔다(온보딩 완료 후 메뉴). */

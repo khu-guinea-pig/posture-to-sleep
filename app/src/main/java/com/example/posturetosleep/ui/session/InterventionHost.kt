@@ -1,0 +1,321 @@
+package com.example.posturetosleep.ui.session
+
+import android.content.Context
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.Toast
+import com.example.posturetosleep.core.AppState
+import com.example.posturetosleep.core.SessionState
+import com.example.posturetosleep.ui.candidate.CandidateLoad
+import com.example.posturetosleep.ui.candidate.CandidateRepository
+import com.example.posturetosleep.ui.guide.GuideConfig
+import com.example.posturetosleep.ui.guide.GuideInput
+import com.example.posturetosleep.ui.guide.GuideOrientationTracker
+import com.example.posturetosleep.ui.guide.PostureGuideView
+import com.example.posturetosleep.ui.guide.render
+import com.example.posturetosleep.ui.intervention.ConfirmationContent
+import com.example.posturetosleep.ui.intervention.EffectState
+import com.example.posturetosleep.ui.intervention.GrayscaleOutput
+import com.example.posturetosleep.ui.intervention.GrayscaleRequest
+import com.example.posturetosleep.ui.intervention.InterventionFrame
+import com.example.posturetosleep.ui.intervention.InterventionOverlayView
+import com.example.posturetosleep.ui.intervention.InterventionPresenter
+import com.example.posturetosleep.ui.intervention.InterventionRenderer
+import com.example.posturetosleep.ui.intervention.Judgement
+import com.example.posturetosleep.ui.settings.BedtimeSettings
+import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
+import com.example.posturetosleep.ui.settings.SleepWindows
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.time.ZonedDateTime
+
+/**
+ * 개입 한 틱의 순수 로직(Android 의존 없음, 단위 시험 대상).
+ * A 상태([InterventionSource.state]) → 목표 연결 → 기존 [InterventionPresenter] → [InterventionView].
+ *
+ * - state()가 null(연결 전)이면 아무것도 하지 않는다: 화면 None, 명령·기록 없음.
+ * - ACTIVE·sessionId는 source가 발행한 값만 쓴다. 버튼은 명령 하나만 보내고 상태를 직접 바꾸지 않는다.
+ * - 30초 유지는 source의 [HoldStatus.Completed]만 보고 presenter에 넘긴다(TargetPostureHeld → StageChanged, 기존 순서).
+ */
+class InterventionDriver(private val source: InterventionSource) {
+    /** 기존 presenter를 그대로 쓴다. 명령은 연결된 source로만 보낸다. */
+    val presenter = InterventionPresenter(dispatch = { command -> if (source.state() != null) source.dispatch(command) })
+
+    /** 후보 조회 결과(일반 경로는 NotConnectedCandidates → 목표 없음). */
+    var candidates: CandidateLoad? = null
+    /** [개발자 시험] 센서로 저장한 시험 목표를 쓰는 중이면 true(후보로 덮어쓰지 않는다). */
+    var manualTarget = false
+    var acknowledgedEnd: String? = null
+        private set
+    var lastJudgement: Judgement? = null
+        private set
+    var lastState: AppState? = null
+        private set
+    var lastFrame: InterventionFrame? = null
+        private set
+    var view: InterventionView = InterventionView.None
+        private set
+    private var confirmation: ConfirmationContent? = null
+
+    /**
+     * @param alertNowMs 단계 알림 지연(0.5초)을 재는 실제 단조 시계. 시험 시계를 멈춰도 알림이 바뀌게 한다(기존 시험 화면과 같음).
+     * @param extraDeviation [개발자 시험] 슬라이더 판정값. 자세 입력이 없을 때만 쓴다.
+     */
+    fun step(nowMono: Long, nowWall: ZonedDateTime, alertNowMs: Long, settings: BedtimeSettings, extraDeviation: Double? = null): InterventionView {
+        val st = source.state()
+        lastState = st
+        if (st == null) {
+            lastJudgement = null
+            lastFrame = null
+            confirmation = null
+            view = InterventionView.None
+            return view
+        }
+        if (!manualTarget) InterventionTarget.apply(presenter, st.session, candidates)
+        presenter.onSession(st.session, st.sessionId, source.sessionTarget(), nowMono, nowWall)
+        presenter.onScreen(source.screenOn(), nowMono)
+        confirmation = if (st.session == SessionState.CONFIRMATION)
+            confirmation ?: ConfirmationContent.build(SleepWindows.current(settings, nowWall), nowWall) else null
+
+        val input = source.postureInput()
+        lastJudgement = if (input != null && presenter.screenOn) presenter.onPosture(input, alertNowMs) else null
+        if (input == null && extraDeviation != null && presenter.screenOn) presenter.onDeviation(extraDeviation, alertNowMs)
+        if (st.session == SessionState.ACTIVE && source.hold() == HoldStatus.Completed) presenter.onHoldCompleted(nowMono, nowWall)
+
+        val frame = presenter.frame(nowMono)
+        lastFrame = frame
+        view = InterventionUiModel.view(InterventionUiInput(
+            session = st.session,
+            sessionId = st.sessionId,
+            effect = frame.effect,
+            appliedSaturation = appliedSaturation(frame.effect),
+            sessionTarget = presenter.sessionTarget,
+            hold = source.hold(),
+            hasTarget = presenter.controller.target != null,
+            now = nowWall,
+            confirmation = confirmation,
+            windowTarget = SleepWindows.current(settings, nowWall)?.target,
+            acknowledgedEnd = acknowledgedEnd
+        ))
+        return view
+    }
+
+    /** 수락: CONFIRMATION 시트가 떠 있을 때만 AcceptIntervention 하나. */
+    fun accept() = respond(true)
+    /** 거절: DeclineIntervention 하나. 재평가 타이머는 A 담당. */
+    fun decline() = respond(false)
+
+    private fun respond(accepted: Boolean) {
+        val content = confirmation ?: return
+        if (source.state()?.session != SessionState.CONFIRMATION) return
+        presenter.respond(content, accepted)
+    }
+
+    fun pause() { if (source.state()?.session == SessionState.ACTIVE) presenter.pause() }
+    fun resume() { if (source.state()?.session == SessionState.PAUSED) presenter.resume() }
+    fun cancelToday() {
+        val s = source.state()?.session
+        if (s == SessionState.ACTIVE || s == SessionState.PAUSED) presenter.cancelToday()
+    }
+
+    fun acknowledgeEnd(key: String) { acknowledgedEnd = key }
+
+    companion object {
+        /** 앱 안 미리보기는 휴대폰 기본 흑백과 같은 켜짐/꺼짐 방식으로 보여 준다. */
+        const val PREVIEW_SUPPORTS_GRADUAL = false
+
+        fun appliedSaturation(effect: EffectState): Double =
+            GrayscaleRequest.from(effect, effect.level).targetSaturation(PREVIEW_SUPPORTS_GRADUAL)
+    }
+}
+
+/**
+ * 흑백 출력의 **앱 안 미리보기**(5단계). 시스템 설정은 건드리지 않는다.
+ * 실제 휴대폰 전체 흑백([com.example.posturetosleep.ui.intervention.SystemGrayscaleOutput])은 A의 권한·서비스 연결 후.
+ */
+class InAppGrayscalePreview(private val target: View) : GrayscaleOutput {
+    private val paint = Paint()
+    private var applied = 1.0
+    override val supportsGradual: Boolean get() = InterventionDriver.PREVIEW_SUPPORTS_GRADUAL
+    override fun isAvailable(): Boolean = true
+
+    override fun apply(request: GrayscaleRequest) = set(request.targetSaturation(supportsGradual))
+    override fun restore() = set(1.0)
+
+    private fun set(saturation: Double) {
+        if (saturation == applied) return
+        applied = saturation
+        if (saturation >= 1.0) {
+            target.setLayerType(View.LAYER_TYPE_NONE, null)
+        } else {
+            paint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(saturation.toFloat()) })
+            target.setLayerType(View.LAYER_TYPE_HARDWARE, paint)
+        }
+    }
+}
+
+/**
+ * 개입 화면 층(5단계). 앱 화면 위에 겹쳐 놓는 [layer]에 확인 시트·개입 화면·테두리/가림 미리보기를 담는다.
+ * - 일반 사용자 경로: [NotConnectedIntervention]이면 아무것도 띄우지 않는다.
+ * - 개발자 시험: 같은 부품을 시험 source로 쓴다([com.example.posturetosleep.ui.session.dev.DevInterventionScreen]).
+ * - 3D 안내는 [PostureGuideView] 하나. 판정([Judgement.current]/[Judgement.target])과 같은 좌표를 [GuideInput]으로 넘긴다.
+ * - 흑백은 [filterTarget]에 앱 안 미리보기로 건다. 테두리·가림은 [InterventionOverlayView](앱 안).
+ * [알려진 한계] 화면 회전 때 Activity와 함께 상태가 사라진다(7단계에서 Activity 밖으로 분리).
+ */
+class InterventionHost(
+    private val context: Context,
+    private val source: InterventionSource,
+    private val candidates: CandidateRepository,
+    private val settingsStore: BedtimeSettingsStore,
+    filterTarget: View,
+    private val clock: InterventionClock = SystemInterventionClock,
+    /** false면 호출자가 [tick]을 부른다(개발자 시험: 가짜 A를 먼저 진행). */
+    private val autoTick: Boolean = true
+) {
+    val driver = InterventionDriver(source)
+    private val handler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val overlayView = InterventionOverlayView(context, windowAlpha = 1f)
+    private val renderer = InterventionRenderer(InAppGrayscalePreview(filterTarget), overlayView)
+    private val sheet = ConfirmSheet(context, onAccept = { driver.accept() }, onDecline = { driver.decline() })
+    private val screen = InterventionScreen(context,
+        onPause = { driver.pause() }, onResume = { driver.resume() }, onCancelToday = { driver.cancelToday() },
+        onAcknowledgeEnd = { driver.acknowledgeEnd(it); tick() })
+    private val guideConfig = GuideConfig(backdropAlpha = 0f)
+    private val orientation = GuideOrientationTracker()
+    private var guide: PostureGuideView? = null
+    private var effectsShown = false
+    private var lastSession: SessionState? = null
+    /** [개발자 시험] 개입 화면을 내려 아래 앱 화면(흑백·가림 미리보기)을 본다. */
+    var screenCollapsed = false
+    /** [개발자 시험] 슬라이더 판정값. */
+    var extraDeviation: (() -> Double?)? = null
+
+    val layer: FrameLayout = object : FrameLayout(context) {
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            if (autoTick) handler.post(ticker)
+        }
+        override fun onDetachedFromWindow() {
+            handler.removeCallbacks(ticker)
+            release()
+            super.onDetachedFromWindow()
+        }
+    }.apply {
+        addView(screen.root, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        addView(overlayView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        addView(sheet.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        screen.root.visibility = View.GONE
+    }
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            tick()
+            handler.postDelayed(this, TICK_MS)
+        }
+    }
+
+    fun tick() {
+        val settings = settingsStore.load()
+        val v = driver.step(clock.mono(), clock.wall(), SystemClock.elapsedRealtime(), settings, extraDeviation?.invoke())
+        val st = driver.lastState
+        if (st == null) {
+            // 연결 전: 아무것도 띄우지 않고 후보도 조회하지 않는다.
+            hideAll()
+            return
+        }
+        if (st.session == SessionState.IDLE && lastSession != SessionState.IDLE) loadCandidates()
+        lastSession = st.session
+        driver.lastFrame?.let { renderer.render(it.effect); effectsShown = true }
+        when (v) {
+            InterventionView.None -> { sheet.hide(); showScreen(false); removeGuide() }
+            is InterventionView.Confirm -> { showScreen(false); removeGuide(); sheet.show(v) }
+            is InterventionView.Running -> {
+                sheet.hide()
+                driver.lastFrame?.guidance?.let { currentGuidance = it } // 목표 시각 안내(기존 TargetTimeGuidance)
+                screen.setGuidance(if (v.paused) null else currentGuidance)
+                screen.render(v)
+                showScreen(true)
+                if (v.showGuide) renderGuide() else removeGuide()
+            }
+            is InterventionView.Ended -> {
+                sheet.hide(); removeGuide()
+                screen.render(v)
+                showScreen(true)
+            }
+        }
+        if (v !is InterventionView.Running) currentGuidance = null
+    }
+
+    /** 마지막으로 받은 목표 시각 안내. 세션 화면을 떠나면 지운다. */
+    private var currentGuidance: String? = null
+
+    /** @return 여기서 처리했으면 true. 확인 시트는 응답이 필요하고, 종료 화면은 "확인"과 같다. */
+    fun handleBack(): Boolean = when (val v = driver.view) {
+        is InterventionView.Confirm -> {
+            Toast.makeText(context, "개입을 시작할지 골라 주세요.", Toast.LENGTH_SHORT).show(); true
+        }
+        is InterventionView.Ended -> { driver.acknowledgeEnd(v.key); tick(); true }
+        else -> false
+    }
+
+    /** 효과를 모두 내리고 3D 엔진을 해제한다. */
+    fun release() {
+        renderer.release()
+        effectsShown = false
+        removeGuide()
+    }
+
+    private fun hideAll() {
+        sheet.hide()
+        showScreen(false)
+        if (effectsShown) release()
+    }
+
+    private fun showScreen(show: Boolean) {
+        screen.root.visibility = if (show && !screenCollapsed) View.VISIBLE else View.GONE
+    }
+
+    private fun renderGuide() {
+        val g = guide ?: PostureGuideView(context).also {
+            guide = it
+            screen.guideBox.addView(it, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        val j = driver.lastJudgement
+        val input = source.postureInput()
+        orientation.update(input?.rotationMatrix, driver.presenter.judge.head, input?.displayRotation ?: 0)
+        val guideInput = if (j != null) GuideInput.from(j, config = guideConfig, orientation = orientation)
+        else {
+            // 판정이 없으면(슬라이더·센서 없음) 목표 자세만 그린다. 목표는 판정기와 같은 값.
+            val target = driver.presenter.judge.target ?: driver.presenter.controller.target ?: return
+            GuideInput(current = null, target = target, config = guideConfig)
+        }
+        g.render(guideInput, SystemClock.elapsedRealtime())
+    }
+
+    private fun removeGuide() {
+        val g = guide ?: return
+        guide = null
+        screen.guideBox.removeView(g) // 떼면 Filament 엔진·모델이 해제된다
+        orientation.reset()
+    }
+
+    private fun loadCandidates() {
+        scope.launch {
+            val load = try { candidates.load() } catch (e: Exception) { CandidateLoad.Failed(e.javaClass.simpleName) }
+            layer.post { driver.candidates = load }
+        }
+    }
+
+    private companion object {
+        const val TICK_MS = 200L
+    }
+}
