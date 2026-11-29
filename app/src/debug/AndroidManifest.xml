@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- debug 빌드에만 들어가는 임시 디버그 화면. 릴리스 빌드에는 포함되지 않는다. -->
+        <activity
+            android:name="com.example.posturetosleep.debug.DebugActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:label="PTS 디버그">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

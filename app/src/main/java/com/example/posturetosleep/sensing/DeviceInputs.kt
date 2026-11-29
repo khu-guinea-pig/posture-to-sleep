@@ -1,0 +1,44 @@
+package com.example.posturetosleep.sensing
+
+import com.example.posturetosleep.core.AppInputs
+import com.example.posturetosleep.core.BedState
+import com.example.posturetosleep.core.ExperimentPhase
+import com.example.posturetosleep.core.GravityVector
+import com.example.posturetosleep.core.HomeState
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** 수집 상태를 보여 주기 위한 진단 값. 디버그 화면과 로그에서 쓴다. */
+data class CollectionDiagnostics(
+    val running: Boolean = false,
+    val startedAtMs: Long = 0L,
+    val stats: SamplingStats = SamplingStats(),
+    val illuminanceLux: Float? = null,
+    val screenOn: Boolean = true,
+    val gravitySensorAvailable: Boolean = false,
+    val lightSensorAvailable: Boolean = false
+)
+
+/**
+ * 기기 센서에서 채우는 [AppInputs]. 수집 서비스가 값을 갱신하고, AppCore와 디버그 화면이 읽는다.
+ *
+ * 이번 단계에서 실제 값이 들어오는 것은 중력과 침대 판정뿐이다. 집 안 여부(지오펜스), 서버 단계, 트리거
+ * 조건 계산은 아직 연결되지 않아서 기본값(UNKNOWN, null, false)으로 둔다.
+ */
+object DeviceInputs : AppInputs {
+    override val home = MutableStateFlow(HomeState.UNKNOWN)
+    override val bed = MutableStateFlow(BedState.UNKNOWN)
+    override val gravity = MutableStateFlow<GravityVector?>(null)
+    override val phase = MutableStateFlow<ExperimentPhase?>(null)
+    override val triggerSatisfied = MutableStateFlow(false)
+
+    val diagnostics = MutableStateFlow(CollectionDiagnostics())
+
+    /** 최근 틱 기록. 디버그 그래프가 읽는다. */
+    val history = MutableStateFlow<List<TickRecord>>(emptyList())
+
+    /** 수집이 멈췄을 때 센서에서 오는 값을 비운다. */
+    fun clearSensed() {
+        bed.value = BedState.UNKNOWN
+        gravity.value = null
+    }
+}
