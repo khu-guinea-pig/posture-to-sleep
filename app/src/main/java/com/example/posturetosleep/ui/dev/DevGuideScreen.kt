@@ -1,8 +1,6 @@
 package com.example.posturetosleep.ui.dev
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
@@ -24,6 +22,7 @@ import com.example.posturetosleep.ui.intervention.Judgement
 import com.example.posturetosleep.ui.intervention.PostureJudge
 import com.example.posturetosleep.ui.intervention.TargetSource
 import com.example.posturetosleep.ui.intervention.dev.DevPostureSensor
+import com.example.posturetosleep.ui.session.SafeTicker
 import com.example.posturetosleep.ui.session.UiText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -66,7 +65,8 @@ class DevGuideScreen(
     private val onBack: () -> Unit
 ) {
     private val c = context
-    private val handler = Handler(Looper.getMainLooper())
+    /** 붙어 있는 동안만 도는 틱(누수 수정). */
+    private val ticker = SafeTicker(TICK_MS)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val judge get() = state.judge
     // 센서는 Context를 잡으므로 보존하지 않는다. 보존된 판정기로 새로 만들고, 켜져 있었으면 붙을 때 한 번 다시 켠다.
@@ -125,10 +125,10 @@ class DevGuideScreen(
                 super.onAttachedToWindow()
                 attachGuide() // 3D는 보존하지 않고 새로 만든다
                 if (state.sensorOn && !sensor.running) sensor.start() // 켜져 있던 경우에만, 한 번
-                handler.post(ticker)
+                ticker.start({ isAttachedToWindow }) { tick() }
             }
             override fun onDetachedFromWindow() {
-                handler.removeCallbacks(ticker)
+                ticker.stop()
                 scope.coroutineContext.cancelChildren()
                 sensor.stop() // 이전 화면의 리스너 해제(보존 상태의 sensorOn은 그대로)
                 detachGuide() // 떼면 Filament 엔진·모델 해제
@@ -137,13 +137,6 @@ class DevGuideScreen(
         }.apply { addView(DesignKit.scrollPage(c, page)) }
         renderLog()
         loadCandidates()
-    }
-
-    private val ticker = object : Runnable {
-        override fun run() {
-            tick()
-            handler.postDelayed(this, TICK_MS)
-        }
     }
 
     private fun tick() {

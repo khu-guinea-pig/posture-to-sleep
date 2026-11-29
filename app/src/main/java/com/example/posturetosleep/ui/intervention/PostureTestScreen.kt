@@ -9,8 +9,6 @@ import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.Rect
 import android.hardware.input.InputManager
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
@@ -53,7 +51,8 @@ class PostureTestScreen(
      */
     private val effectSink: (EffectState) -> Unit = {}
 ) {
-    private val handler = Handler(Looper.getMainLooper())
+    /** 붙어 있는 동안만 도는 틱(7단계 누수 수정: 떨어진 뒤 다시 예약되지 않음). */
+    private val ticker = com.example.posturetosleep.ui.session.SafeTicker(RENDER_INTERVAL_MS)
     private val loadScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val candidateGroup = RadioGroup(context)
@@ -91,8 +90,8 @@ class PostureTestScreen(
     /** null이면 다음 tick에 바로 가짜 센서값을 넣는다. */
     private var lastSensorPushMs: Long? = null
 
-    private val ticker = object : Runnable {
-        override fun run() {
+    private fun step() {
+        run {
             val now = clock()
             // 가짜 센서: A의 실제 갱신 주기를 모르므로 시험값 주기로 최신 값을 넣는다.
             val last = lastSensorPushMs
@@ -107,7 +106,6 @@ class PostureTestScreen(
                 )
             }
             render(now)
-            handler.postDelayed(this, RENDER_INTERVAL_MS)
         }
     }
 
@@ -180,11 +178,11 @@ class PostureTestScreen(
 
         addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
-                handler.post(ticker)
+                ticker.start({ v.isAttachedToWindow }) { step() }
             }
 
             override fun onViewDetachedFromWindow(v: View) {
-                handler.removeCallbacks(ticker)
+                ticker.stop()
                 loadScope.cancel()
             }
         })

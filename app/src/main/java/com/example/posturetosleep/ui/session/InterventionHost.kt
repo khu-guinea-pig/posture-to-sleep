@@ -4,8 +4,6 @@ import android.content.Context
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
@@ -188,7 +186,8 @@ class InterventionHost(
     driver: InterventionDriver = InterventionDriver(source)
 ) {
     val driver: InterventionDriver = driver
-    private val handler = Handler(Looper.getMainLooper())
+    /** 붙어 있는 동안만 도는 틱(떨어진 뒤 다시 예약되지 않음, 누수 수정). */
+    private val ticker = SafeTicker(TICK_MS)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val overlayView = InterventionOverlayView(context, windowAlpha = 1f)
     private val renderer = InterventionRenderer(InAppGrayscalePreview(filterTarget), overlayView)
@@ -209,10 +208,10 @@ class InterventionHost(
     val layer: FrameLayout = object : FrameLayout(context) {
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
-            if (autoTick) handler.post(ticker)
+            if (autoTick) ticker.start({ isAttachedToWindow }) { tick() }
         }
         override fun onDetachedFromWindow() {
-            handler.removeCallbacks(ticker)
+            ticker.stop()
             scope.coroutineContext.cancelChildren() // 후보 조회 취소(결과가 떨어진 화면에 반영되지 않게)
             release() // 효과 해제·3D 엔진 해제(새 화면이 새로 만든다)
             super.onDetachedFromWindow()
@@ -222,13 +221,6 @@ class InterventionHost(
         addView(overlayView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         addView(sheet.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         screen.root.visibility = View.GONE
-    }
-
-    private val ticker = object : Runnable {
-        override fun run() {
-            tick()
-            handler.postDelayed(this, TICK_MS)
-        }
     }
 
     fun tick() {

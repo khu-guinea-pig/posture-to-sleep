@@ -1,8 +1,6 @@
 package com.example.posturetosleep.ui.session.dev
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
@@ -18,6 +16,7 @@ import com.example.posturetosleep.ui.design.DesignTokens
 import com.example.posturetosleep.ui.design.DesignTokens.Palette
 import com.example.posturetosleep.ui.intervention.dev.DevPostureSensor
 import com.example.posturetosleep.ui.session.InterventionHost
+import com.example.posturetosleep.ui.session.SafeTicker
 import com.example.posturetosleep.ui.session.UiText
 import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
 import com.example.posturetosleep.ui.settings.SleepWindows
@@ -40,7 +39,8 @@ class DevInterventionScreen(
     private val onBack: () -> Unit
 ) {
     private val c = context
-    private val handler = Handler(Looper.getMainLooper())
+    /** 붙어 있는 동안만 도는 틱. 떨어진 화면의 틱이 보존 상태(가짜 시계 등)를 함께 진행시키지 않게 한다. */
+    private val ticker = SafeTicker(TICK_MS)
     private val clock get() = state.clock
     private val logView = DesignKit.text(c, "", DesignTokens.Type.CAPTION, Palette.SUBTEXT)
     private var shownLogVersion = -1
@@ -89,10 +89,10 @@ class DevInterventionScreen(
                 super.onAttachedToWindow()
                 requestApplyInsets()
                 if (state.sensorOn && !sensor.running) sensor.start() // 켜져 있던 경우에만, 한 번
-                handler.post(ticker) // 가짜 시계는 틱에서만 진행 -> 분리된 동안에는 멈춤
+                ticker.start({ isAttachedToWindow }) { step() } // 가짜 시계는 틱에서만 진행 -> 분리된 동안에는 멈춤
             }
             override fun onDetachedFromWindow() {
-                handler.removeCallbacks(ticker)
+                ticker.stop()
                 sensor.stop() // 이전 화면의 리스너 해제(보존 상태의 sensorOn은 그대로)
                 super.onDetachedFromWindow()
             }
@@ -111,8 +111,8 @@ class DevInterventionScreen(
         }
     }
 
-    private val ticker = object : Runnable {
-        override fun run() {
+    private fun step() {
+        run {
             if (realtime) clock.advance(TICK_MS)
             core.posture = if (sensor.running) sensor.input() else null
             val deviation = if (sensor.running) host.driver.lastJudgement?.result?.equivalentDegrees else slider.progress / 10.0
@@ -120,7 +120,6 @@ class DevInterventionScreen(
             host.tick()
             updateStatus(deviation)
             renderLog()
-            handler.postDelayed(this, TICK_MS)
         }
     }
 

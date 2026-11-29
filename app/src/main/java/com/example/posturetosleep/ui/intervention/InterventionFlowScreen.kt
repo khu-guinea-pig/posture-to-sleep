@@ -5,8 +5,6 @@ import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.widget.Button
@@ -39,7 +37,8 @@ class InterventionFlowScreen(
     private val settingsStore: BedtimeSettingsStore,
     private val onBack: () -> Unit
 ) {
-    private val handler = Handler(Looper.getMainLooper())
+    /** 붙어 있는 동안만 도는 틱(7단계 누수 수정: 떨어진 뒤 다시 예약되지 않음). */
+    private val ticker = com.example.posturetosleep.ui.session.SafeTicker(TICK_MS)
     private val clock = FakeClock(ZonedDateTime.of(2026, 11, 30, 23, 35, 0, 0, SleepWindows.ZONE)) // 월요일
     private val core = FakeCore()
     private val presenter = InterventionPresenter(
@@ -161,7 +160,10 @@ class InterventionFlowScreen(
         addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
                 if (sensorSwitch.isChecked) devSensor.start()
-                handler.post(ticker)
+                ticker.start({ v.isAttachedToWindow }) {
+                    if (realtime) clock.advance(TICK_MS)
+                    tick()
+                }
             }
             override fun onViewDetachedFromWindow(v: View) { stop() }
         })
@@ -187,16 +189,8 @@ class InterventionFlowScreen(
         setScreen(true)
     }
 
-    private val ticker = object : Runnable {
-        override fun run() {
-            if (realtime) clock.advance(TICK_MS)
-            tick()
-            handler.postDelayed(this, TICK_MS)
-        }
-    }
-
     private fun stop() {
-        handler.removeCallbacks(ticker)
+        ticker.stop()
         devSensor.stop()
         renderer.release()
     }
