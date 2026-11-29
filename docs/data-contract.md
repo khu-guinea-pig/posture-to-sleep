@@ -109,7 +109,7 @@ Android 로컬 저장에는 Room을, 기본 서버 적재 경로에는 Supabase 
 | `CancelToday` | 같은 세션에 `INTERVENTION_CANCELLED_TODAY`와 `SESSION_ENDED(CANCELLED_TODAY)` 기록; 화면 효과 해제 |
 | `TargetPostureHeld` | `TARGET_POSTURE_HELD` 기록, 화면 가림 시작 |
 | `StageChanged` | `INTERVENTION_STAGE_CHANGED` 기록. `GUIDING` → `OBSCURING`이 화면 가림 시작을 나타냄 |
-| `CandidateSelected` | 후보 선택 RPC 성공 후 앱 선택 상태 갱신과 `POSTURE_SELECTED` 기록 |
+| `CandidateSelected` | 후보 ID와 대표 X/Y/Z를 로컬에 저장하고 `selectedTarget` 갱신. 후보 선택 RPC 성공 후 `isExplicit = true`로 보내며 `POSTURE_SELECTED`를 기록한다. 선택하지 않아 기본 후보를 쓸 때는 `isExplicit = false`로 보내며 저장만 하고 이벤트는 기록하지 않는다. 이미 명시 선택이 있으면 기본 후보로 덮어쓰지 않는다. |
 
 ### 7.2 Android ↔ Supabase HTTP
 
