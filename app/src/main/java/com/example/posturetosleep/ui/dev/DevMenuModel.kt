@@ -32,7 +32,9 @@ data class DevPermissionRow(val title: String, val permission: String, val state
 /** 개발자 메뉴 순수 로직(Android 의존 없음). */
 object DevMenuModel {
     const val BANNER = "개발자 모드 · 디버그 빌드 전용 · 시험 흐름 · 기록·서버 저장 안 함"
-    const val NOT_DECLARED = "권한 연결 전 (Manifest 통합 후)"
+    const val NOT_DECLARED = "연결 전"
+    /** 권한 구역 안내(짧은 상태 문구 대신 한 번만). */
+    const val PERMISSION_NOTE = "권한 연결 전 항목은 Manifest 통합 후 사용할 수 있어요. 지금은 각 시험 화면 안 미리보기로만 보여 줘요."
     const val NEEDED = "허용 필요"
     const val GRANTED = "허용됨"
     const val NOT_CONNECTED = "연결 전"

@@ -74,6 +74,14 @@ class InterventionScreen(
         addView(DesignKit.text(c, "화면 가림", DesignTokens.Type.LABEL, Palette.ON_NIGHT, bold = true))
         addView(obscureLabel)
         addView(obscureBar, barParams())
+        addView(FrameLayout(c).apply {
+            addView(DesignKit.text(c, "0%", DesignTokens.Type.CAPTION, Palette.ON_NIGHT_SUB),
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.START))
+            addView(DesignKit.text(c, "100%", DesignTokens.Type.CAPTION, Palette.ON_NIGHT_SUB),
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = DesignTokens.dp(c, 4f)
+        })
         addView(DesignKit.card(c, DesignKit.CardStyle.NIGHT).apply {
             background = DesignKit.roundRect(c, Palette.NIGHT_SURFACE, DesignTokens.Radius.CARD)
             gravity = Gravity.CENTER_HORIZONTAL
@@ -140,7 +148,7 @@ class InterventionScreen(
         setButtons(if (v.paused) "paused" else if (obscuring) "obscuring" else "guiding") {
             if (v.paused) addView(DesignKit.primaryButton(c, "다시 시작") { onResume() }, DesignKit.buttonParams(c, 0f))
             else addView(DesignKit.nightButton(c, "일시정지") { onPause() }, DesignKit.buttonParams(c, 0f))
-            addView(cancelButton(), DesignKit.buttonParams(c)) // 오늘 취소는 ACTIVE·PAUSED 어디서나(US-07)
+            addView(cancelButton(), DesignKit.buttonParams(c, 10f)) // 오늘 취소는 ACTIVE·PAUSED 어디서나(US-07)
         }
     }
 

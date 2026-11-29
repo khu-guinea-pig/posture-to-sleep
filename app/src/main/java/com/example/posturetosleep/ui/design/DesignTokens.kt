@@ -51,7 +51,7 @@ object DesignTokens {
         const val PAGE = 20f        // 화면 좌우 여백
         const val CARD_GAP = 12f    // 카드 사이
         const val CARD_PADDING = 18f
-        const val ROW_VERTICAL = 14f
+        const val ROW_VERTICAL = 10f // 최종 보정: 14 -> 10(설명이 있는 줄이 레퍼런스보다 높았음)
         const val SECTION = 24f     // 덩어리 사이
         const val INLINE = 8f
     }

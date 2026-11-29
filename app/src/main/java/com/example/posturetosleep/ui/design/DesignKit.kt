@@ -179,7 +179,7 @@ object DesignKit {
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(text(context, title, DesignTokens.Type.BODY, bold = true))
-            subtitle?.let { addView(text(context, it, DesignTokens.Type.CAPTION, Palette.SUBTEXT)) }
+            subtitle?.let { addView(text(context, it, DesignTokens.Type.CAPTION, Palette.SUBTEXT).apply { setPadding(0, dp(context, 2f), 0, 0) }) }
         }, LinearLayout.LayoutParams(0, WRAP, 1f))
         when {
             trailing != null -> addView(trailing, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(context, 8f) })

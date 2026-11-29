@@ -59,7 +59,7 @@ class DevMenuScreen(
                     if (i > 0) addView(DesignKit.divider(c))
                     addView(valueRow(row.title, row.state))
                 }
-                addView(DesignKit.text(c, "권한 연결 전 기능은 각 시험 화면 안 미리보기로만 보여 줘요.",
+                addView(DesignKit.text(c, DevMenuModel.PERMISSION_NOTE,
                     DesignTokens.Type.CAPTION, Palette.SUBTEXT).apply { setPadding(0, DesignTokens.dp(c, 8f), 0, 0) })
             }, DesignKit.cardParams(c))
 

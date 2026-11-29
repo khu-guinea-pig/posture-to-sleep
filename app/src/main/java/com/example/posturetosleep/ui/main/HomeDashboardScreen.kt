@@ -91,7 +91,8 @@ class HomeDashboardScreen(
             addView(ImageView(c).apply {
                 setImageDrawable(LineIconDrawable.create(c, LineIconDrawable.Icon.CLOCK, 18f, Palette.ON_NIGHT_SUB))
             })
-            addView(DesignKit.text(c, s.cardTitle, DesignTokens.Type.LABEL, Palette.ON_NIGHT_SUB).apply {
+            addView(DesignKit.text(c, if (s.isSet) "${s.cardTitle} · ${s.targetDate}" else s.cardTitle,
+                DesignTokens.Type.LABEL, Palette.ON_NIGHT_SUB).apply {
                 setPadding(DesignTokens.dp(c, 6f), 0, 0, 0)
             })
         })
@@ -112,10 +113,12 @@ class HomeDashboardScreen(
         addView(LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(DesignKit.text(c, "${s.targetDate} · 취침 판단 ${s.triggerStart}부터", DesignTokens.Type.CAPTION, Palette.ON_NIGHT_SUB),
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(DesignKit.text(c, "취침 판단 ${s.triggerStart}부터", DesignTokens.Type.CAPTION, Palette.ON_NIGHT_SUB).apply {
+                maxLines = 1
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(DesignKit.text(c, "기상 ${s.wake}", DesignTokens.Type.CAPTION, Palette.ON_NIGHT).apply {
                 typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
                 val h = DesignTokens.dp(c, 10f)
                 setPadding(h, DesignTokens.dp(c, 4f), h, DesignTokens.dp(c, 4f))
                 background = DesignKit.roundRect(c, Palette.NIGHT_SURFACE, DesignTokens.Radius.BADGE)

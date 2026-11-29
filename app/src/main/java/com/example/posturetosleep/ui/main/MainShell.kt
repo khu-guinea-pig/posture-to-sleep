@@ -63,6 +63,9 @@ class MainShell(
         }
     }
 
+    /** 마지막으로 그린 탭. 다른 탭에서 들어오면 스크롤을 맨 위로, 같은 탭(하위 화면에서 돌아옴)이면 위치 유지. */
+    private var lastTab: AppTab? = null
+
     /** [tab]의 첫 화면을 그린다. 어느 탭인지는 공유 navigator가 정한다. */
     fun showTab(tab: AppTab) {
         container.removeAllViews()
@@ -71,6 +74,8 @@ class MainShell(
             AppTab.SETTINGS -> settings.also { it.render() }.root
             AppTab.HOME -> home.also { it.render() }.root
         }
+        if (lastTab != tab) view.scrollTo(0, 0)
+        lastTab = tab
         container.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         tabBar.select(tab)
         // 선택 색이 바뀐 뒤 아이콘을 다시 붙여 같은 색으로 맞춘다(TabBarView.setIcon이 그때 글자색으로 칠함)

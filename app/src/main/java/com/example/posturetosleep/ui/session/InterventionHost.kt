@@ -195,7 +195,8 @@ class InterventionHost(
     private val screen = InterventionScreen(context,
         onPause = { driver.pause() }, onResume = { driver.resume() }, onCancelToday = { driver.cancelToday() },
         onAcknowledgeEnd = { driver.acknowledgeEnd(it); tick() })
-    private val guideConfig = GuideConfig(backdropAlpha = 0f)
+    /** 1단계 화면에는 화면 제목이 있으므로 안내 자체 제목은 끈다(최종 시각 보정). */
+    private val guideConfig = GuideConfig(backdropAlpha = 0f, showTitle = false)
     private val orientation = GuideOrientationTracker()
     private var guide: PostureGuideView? = null
     private var effectsShown = false

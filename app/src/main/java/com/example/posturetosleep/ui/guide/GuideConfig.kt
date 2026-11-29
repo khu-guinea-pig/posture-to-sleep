@@ -50,7 +50,12 @@ data class GuideConfig(
      * 몸 옆에 따로 떠 있는 교정 화살표(이전 방식)를 보일지. 11-28 피드백(헷갈림)으로 기본 끔:
      * 방향선의 호가 화살촉을 달고 같은 정보를 보여 준다.
      */
-    val showSideArrow: Boolean = false
+    val showSideArrow: Boolean = false,
+    /**
+     * 안내 자체 제목·보조 문구([TITLE]·[SUBTITLE])를 보일지. 기본 표시(다른 앱 위 안내·시험 화면은 지금과 같음).
+     * 앱 안 1단계 개입 화면은 화면 제목이 따로 있어 끈다(최종 시각 보정). 각도 글자는 계속 보인다.
+     */
+    val showTitle: Boolean = true
 ) {
     init {
         require(animMoveMs > 0 && animHoldMs >= 0) { "animation times must be positive" }

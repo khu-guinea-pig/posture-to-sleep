@@ -93,6 +93,9 @@ class PostureGuideView(context: Context, private val windowAlpha: Float = 1f) : 
         arrows.config = c
         backdrop.strength = (c.backdropAlpha / windowAlpha).coerceIn(0f, 1f)
         if (!c.showDial) dial.show(null)
+        val labels = if (c.showTitle) VISIBLE else GONE
+        title.visibility = labels
+        subtitle.visibility = labels
     }
 
     /**
