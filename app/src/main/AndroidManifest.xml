@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Supabase REST 호출 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- 센서 수집을 백그라운드에서 유지하는 포그라운드 서비스 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />

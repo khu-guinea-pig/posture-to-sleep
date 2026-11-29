@@ -2,10 +2,12 @@ package com.example.posturetosleep
 
 import android.app.Application
 import com.example.posturetosleep.core.AppCoreProvider
+import com.example.posturetosleep.data.PhaseSync
 import com.example.posturetosleep.sensing.ServiceAlarms
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * 프로세스가 시작될 때 수집 서비스 알람을 다시 걸고(지금이 취침 구간 안이면 서비스도 켠다), 취침·기상 시각과
@@ -22,5 +24,6 @@ class PostureToSleepApp : Application() {
         ServiceAlarms.observeChanges(this, scope)
         // 저장된 세션 상태를 화면이 열리기 전에 복구해 둔다.
         AppCoreProvider.get(this)
+        scope.launch { PhaseSync.refreshOnce(this@PostureToSleepApp) } // 앱 시작 때 서버 단계 한 번 조회
     }
 }
