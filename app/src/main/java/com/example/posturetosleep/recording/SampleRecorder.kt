@@ -12,6 +12,8 @@ import com.example.posturetosleep.data.local.EventEntity
 import com.example.posturetosleep.data.local.EventType
 import com.example.posturetosleep.data.local.SensorSampleEntity
 import java.time.LocalTime
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** 샘플을 저장하는 곳. Room 구현은 [RoomSampleSink]이고, 테스트는 메모리 가짜를 쓴다. */
 fun interface SampleSink {
@@ -37,7 +39,9 @@ data class TickInput(
     val home: HomeState,
     val settings: RecorderSettings,
     val localTime: LocalTime,
-    val session: SessionInfo?
+    val session: SessionInfo?,
+    /** 이번 틱에 중력 센서에 문제가 있는지. 없으면 null. */
+    val sensorProblem: SensorProblem? = null
 )
 
 data class RecorderStatus(
@@ -45,7 +49,8 @@ data class RecorderStatus(
     val eventGate: GateDecision = GateDecision.blocked(BlockReason.NO_PARTICIPANT),
     val heldSamples: Int = 0,
     val savedSamples: Long = 0,
-    val savedEvents: Long = 0
+    val savedEvents: Long = 0,
+    val sensorProblem: SensorProblem? = null
 )
 
 /**
@@ -57,6 +62,11 @@ data class RecorderStatus(
  * - 화면 이벤트: 화면 상태가 바뀐 순간을 기록하고, 저장 조건이 처음 충족된 순간(구간 시작 등)에는 현재 화면
  *   상태를 한 번 기록한다. 샘플 저장 조건 가운데 화면과 세션 상태는 보지 않는다. 이벤트 시각은 틱이 알아챈
  *   시각이라 최대 1초의 오차가 있다.
+ *
+ * - 센서 문제: 이벤트를 저장할 수 있는 조건에서 중력 센서를 쓸 수 없으면(없음, 읽기 실패) 문제의 종류를
+ *   `SENSOR_UNAVAILABLE` 이벤트로 한 번 기록한다. 샘플이 비는 이유를 분석에서 알 수 있게 하려는 것이다.
+ *   같은 문제는 조건이 열려 있는 동안 반복해서 기록하지 않고, 문제가 사라지거나 조건이 닫혔다 열리면 다시
+ *   기록한다.
  *
  * 참여자 ID가 없으면 아무것도 저장하지 않는다.
  */
@@ -70,6 +80,7 @@ class SampleRecorder(
     private val buffer = ScreenGraceBuffer<SensorSampleEntity>(graceMs)
     private val screen = ScreenEventDetector()
     private var eventGateWasOpen = false
+    private var lastRecordedProblem: SensorProblem? = null
     private var savedSamples = 0L
     private var savedEvents = 0L
 
@@ -105,6 +116,27 @@ class SampleRecorder(
             savedEvents++
         }
 
+        val problem = input.sensorProblem
+        if (problem == null || !eventGate.allowed) {
+            lastRecordedProblem = null
+        } else if (participantId != null && problem != lastRecordedProblem) {
+            events.save(
+                EventEntity(
+                    eventId = ids.newId(),
+                    participantId = participantId,
+                    sessionId = sessionId,
+                    eventType = EventType.SENSOR_UNAVAILABLE,
+                    occurredAt = clock.nowUtc(),
+                    payloadJson = buildJsonObject {
+                        put("sensor_type", "GRAVITY")
+                        put("reason", problem.name)
+                    }.toString()
+                )
+            )
+            savedEvents++
+            lastRecordedProblem = problem
+        }
+
         val sample = if (sampleGate.allowed && participantId != null) buildSample(input, participantId, sessionId) else null
         val toSave = buffer.onTick(sample, sampleGate.allowed, input.screenOn, input.nowMs)
         if (toSave.isNotEmpty()) {
@@ -112,7 +144,7 @@ class SampleRecorder(
             savedSamples += toSave.size
         }
 
-        return RecorderStatus(sampleGate, eventGate, buffer.heldCount, savedSamples, savedEvents)
+        return RecorderStatus(sampleGate, eventGate, buffer.heldCount, savedSamples, savedEvents, problem)
     }
 
     private fun buildSample(input: TickInput, participantId: String, sessionId: String?): SensorSampleEntity? {

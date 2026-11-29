@@ -13,6 +13,9 @@ import com.example.posturetosleep.data.local.EventType
 import com.example.posturetosleep.data.local.SensorSampleEntity
 import java.time.LocalTime
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -62,7 +65,8 @@ class SampleRecorderTest {
         session: SessionInfo? = null,
         bed: BedState = BedState.IN_BED,
         gravity: GravityVector? = this.gravity,
-        lux: Float? = 12f
+        lux: Float? = 12f,
+        problem: SensorProblem? = null
     ) = TickInput(
         nowMs = seconds * 1_000L,
         gravity = gravity,
@@ -73,7 +77,8 @@ class SampleRecorderTest {
         home = home,
         settings = settings,
         localTime = time,
-        session = session
+        session = session,
+        sensorProblem = problem
     )
 
     // ---- 샘플 ----
@@ -313,6 +318,90 @@ class SampleRecorderTest {
         recorder.onTick(tick(1, phase = ExperimentPhase.INTERVENING, session = active, screenOn = false))
 
         assertEquals(listOf("s-1", "s-1"), events.saved.map { it.sessionId })
+    }
+
+    // ---- 센서 문제 ----
+
+    private fun sensorEvents() = events.saved.filter { it.eventType == EventType.SENSOR_UNAVAILABLE }
+
+    private fun reasonOf(event: EventEntity) =
+        Json.parseToJsonElement(event.payloadJson).jsonObject.getValue("reason").jsonPrimitive.content
+
+    @Test
+    fun aSensorProblemIsRecordedOnceWithItsCatalogPayload() = runTest {
+        recorder.onTick(tick(0))
+        recorder.onTick(tick(1, gravity = null, problem = SensorProblem.READ_ERROR))
+        recorder.onTick(tick(2, gravity = null, problem = SensorProblem.READ_ERROR))
+        recorder.onTick(tick(3, gravity = null, problem = SensorProblem.READ_ERROR))
+
+        val event = sensorEvents().single()
+        val payload = Json.parseToJsonElement(event.payloadJson).jsonObject
+        assertEquals("GRAVITY", payload.getValue("sensor_type").jsonPrimitive.content)
+        assertEquals("READ_ERROR", payload.getValue("reason").jsonPrimitive.content)
+        assertEquals(setOf("sensor_type", "reason"), payload.keys)
+        assertEquals("p-001", event.participantId)
+    }
+
+    @Test
+    fun anUnsupportedSensorIsRecordedFromTheFirstTickAndNoSamplesAreMade() = runTest {
+        recorder.onTick(tick(0, gravity = null, problem = SensorProblem.UNSUPPORTED))
+
+        assertEquals("UNSUPPORTED", reasonOf(sensorEvents().single()))
+        assertEquals(0, samples.saved.size)
+    }
+
+    @Test
+    fun aSensorThatRecoversAndFailsAgainIsRecordedAgain() = runTest {
+        recorder.onTick(tick(0, problem = SensorProblem.READ_ERROR))
+        recorder.onTick(tick(1, problem = null))
+        recorder.onTick(tick(2, problem = SensorProblem.READ_ERROR))
+
+        assertEquals(2, sensorEvents().size)
+    }
+
+    @Test
+    fun aChangedProblemIsRecordedAsANewEvent() = runTest {
+        recorder.onTick(tick(0, problem = SensorProblem.UNSUPPORTED))
+        recorder.onTick(tick(1, problem = SensorProblem.READ_ERROR))
+
+        assertEquals(listOf("UNSUPPORTED", "READ_ERROR"), sensorEvents().map { reasonOf(it) })
+    }
+
+    @Test
+    fun noSensorEventIsRecordedOutsideTheStorageConditionsButItIsRecordedWhenTheyOpen() = runTest {
+        recorder.onTick(tick(0, home = HomeState.AWAY, problem = SensorProblem.READ_ERROR))
+        recorder.onTick(tick(1, time = LocalTime.of(15, 0), problem = SensorProblem.READ_ERROR))
+        assertEquals(0, sensorEvents().size)
+
+        recorder.onTick(tick(2, problem = SensorProblem.READ_ERROR)) // 조건이 열렸고 문제가 계속됨
+        recorder.onTick(tick(3, problem = SensorProblem.READ_ERROR))
+
+        assertEquals(1, sensorEvents().size)
+    }
+
+    @Test
+    fun aSensorEventCarriesTheActiveSessionId() = runTest {
+        val active = SessionInfo(SessionState.ACTIVE, "s-1")
+        recorder.onTick(
+            tick(0, phase = ExperimentPhase.INTERVENING, session = active, problem = SensorProblem.READ_ERROR)
+        )
+
+        assertEquals("s-1", sensorEvents().single().sessionId)
+    }
+
+    @Test
+    fun noSensorEventWithoutAParticipant() = runTest {
+        recorder.onTick(tick(0, settings = settings.copy(participantId = null), problem = SensorProblem.UNSUPPORTED))
+
+        assertEquals(0, events.saved.size)
+    }
+
+    @Test
+    fun theStatusReportsTheSensorProblem() = runTest {
+        val status = recorder.onTick(tick(0, problem = SensorProblem.READ_ERROR))
+
+        assertEquals(SensorProblem.READ_ERROR, status.sensorProblem)
+        assertNull(recorder.onTick(tick(1, problem = null)).sensorProblem)
     }
 
     @Test

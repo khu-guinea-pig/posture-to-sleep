@@ -76,7 +76,7 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 | INTERVENTION\_CANCELLED\_TODAY | 당일 개입·센서 수집 취소 | `{}` | 같은 세션에`SESSION_ENDED`도 기록 |
 | SESSION\_ENDED | 화면 꺼짐 30분 지속 또는 당일 취소 | `end_reason`: `SCREEN_OFF_30_MIN` / `CANCELLED_TODAY` | 종료 시각은`occurred_at` |
 | POSTURE\_SELECTED | 참여자가 자세 후보 선택 | `candidate_id`: UUID | 서버에 선택 저장 성공 후 기록 |
-| SENSOR\_UNAVAILABLE | 중력 센서 미지원·읽기 실패·권한 철회 | `sensor_type`: `GRAVITY`; `reason`: `UNSUPPORTED` / `READ_ERROR` / `PERMISSION_REVOKED` | 자세 샘플은 만들지 않음 |
+| SENSOR\_UNAVAILABLE | 중력 센서 미지원·읽기 실패·권한 철회 | `sensor_type`: `GRAVITY`; `reason`: `UNSUPPORTED` / `READ_ERROR` / `PERMISSION_REVOKED` | 자세 샘플은 만들지 않음. `READ_ERROR`는 센서 리스너 등록에 실패했거나 값이 10초 넘게 오지 않을 때이며, 같은 문제는 저장 조건이 열려 있는 동안 한 번만 기록한다. 중력 센서는 런타임 권한이 필요 없어서 `PERMISSION_REVOKED`는 현재 기록하지 않는다 |
 | MEASUREMENT\_UPLOAD\_COMPLETED | 5일 측정 샘플 업로드가 모두 성공한 시점 | `measurement_started_at`, `measurement_ended_at`: 시각 | 워커 분석 시작 조건 |
 | SCREEN\_TURNED\_ON | 스마트폰 화면이 켜질 때. 저장 구간이 시작될 때 이미 켜져 있으면 그 시각에 한 번 | `{}` | 변경 시각은`occurred_at` |
 | SCREEN\_TURNED\_OFF | 스마트폰 화면이 꺼질 때. 저장 구간이 시작될 때 이미 꺼져 있으면 그 시각에 한 번 | `{}` | 변경 시각은`occurred_at` |
