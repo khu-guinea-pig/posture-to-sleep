@@ -34,5 +34,12 @@ abstract class AppDatabase : RoomDatabase() {
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, NAME)
                 // 마이그레이션이 생기면 여기에 .addMigrations(...)를 추가한다.
                 .build()
+
+        @Volatile
+        private var instance: AppDatabase? = null
+
+        /** 앱 전체에서 하나의 인스턴스를 공유한다(서비스, 화면, 수신기가 같은 DB를 쓴다). */
+        fun getInstance(context: Context): AppDatabase =
+            instance ?: synchronized(this) { instance ?: create(context).also { instance = it } }
     }
 }

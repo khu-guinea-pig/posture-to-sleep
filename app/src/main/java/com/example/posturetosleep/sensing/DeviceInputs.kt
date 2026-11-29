@@ -6,6 +6,8 @@ import com.example.posturetosleep.core.ExperimentPhase
 import com.example.posturetosleep.core.GravityVector
 import com.example.posturetosleep.core.HomeState
 import com.example.posturetosleep.location.HomeDiagnostics
+import com.example.posturetosleep.recording.RecorderStatus
+import com.example.posturetosleep.recording.SessionInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** 수집 상태를 보여 주기 위한 진단 값. 디버그 화면과 로그에서 쓴다. */
@@ -33,6 +35,12 @@ object DeviceInputs : AppInputs {
     override val triggerSatisfied = MutableStateFlow(false)
 
     val diagnostics = MutableStateFlow(CollectionDiagnostics())
+
+    /** 진행 중인 세션. AppCore를 서비스에 연결하기 전까지는 null이다(세션 ID 없이 저장). */
+    val session = MutableStateFlow<SessionInfo?>(null)
+
+    /** 샘플·이벤트 저장 상태(저장 조건을 만족하는지, 몇 개 저장했는지). 디버그 화면이 읽는다. */
+    val recorderStatus = MutableStateFlow(RecorderStatus())
 
     /** 지오펜스 상태. 집 좌표는 담지 않는다. */
     val homeDiagnostics = MutableStateFlow(HomeDiagnostics())

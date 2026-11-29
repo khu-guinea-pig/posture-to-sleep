@@ -17,9 +17,21 @@ import android.os.SystemClock
 import android.util.Log
 import com.example.posturetosleep.core.GravityBedClassifier
 import com.example.posturetosleep.core.HomeState
+import com.example.posturetosleep.core.SystemAppClock
+import com.example.posturetosleep.core.UuidIdGenerator
+import com.example.posturetosleep.data.local.AppDatabase
 import com.example.posturetosleep.data.local.createLocalSettingsStore
 import com.example.posturetosleep.location.GeofenceController
+import com.example.posturetosleep.recording.GateDecision
+import com.example.posturetosleep.recording.RecorderSettings
+import com.example.posturetosleep.recording.RoomEventSink
+import com.example.posturetosleep.recording.RoomSampleSink
+import com.example.posturetosleep.recording.SampleRecorder
+import com.example.posturetosleep.recording.TickInput
+import java.time.LocalTime
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -65,6 +77,20 @@ class CollectionService : Service() {
         acquireWakeLock()
         startGeofenceSync()
 
+        // 저장 조건에 쓰는 값들: 참여자 설정(DataStore)과 서버 실험 단계의 로컬 캐시(Room)
+        val db = AppDatabase.getInstance(this)
+        val recorder = SampleRecorder(
+            RoomSampleSink(db.sensorSampleDao()), RoomEventSink(db.eventDao()), UuidIdGenerator, SystemAppClock
+        )
+        val recorderSettings = MutableStateFlow(RecorderSettings())
+        scope.launch {
+            createLocalSettingsStore(this@CollectionService).settings.collect {
+                recorderSettings.value = RecorderSettings(it.participantId, it.targetBedtime, it.wakeTime)
+            }
+        }
+        scope.launch { db.phaseCacheDao().observe().collect { DeviceInputs.phase.value = it?.phase } }
+        var lastSampleGate: GateDecision? = null
+
         val startedAt = SystemClock.elapsedRealtime()
         val session = SamplingSession(GravityBedClassifier { SystemClock.elapsedRealtime() })
         val history = TickHistory()
@@ -107,6 +133,32 @@ class CollectionService : Service() {
                 )
                 DeviceInputs.history.value = history.snapshot()
 
+                try {
+                    val status = recorder.onTick(
+                        TickInput(
+                            nowMs = tickAt,
+                            gravity = gravity,
+                            illuminanceLux = sensorHub.illuminanceLux.value?.value,
+                            bed = result.bed,
+                            screenOn = sensorHub.screenOn.value,
+                            phase = DeviceInputs.phase.value,
+                            home = DeviceInputs.home.value,
+                            settings = recorderSettings.value,
+                            localTime = LocalTime.now(),
+                            session = DeviceInputs.session.value
+                        )
+                    )
+                    DeviceInputs.recorderStatus.value = status
+                    if (status.sampleGate != lastSampleGate) {
+                        lastSampleGate = status.sampleGate
+                        Log.i(TAG, if (status.sampleGate.allowed) "샘플 저장 조건 충족" else
+                            "샘플 저장 안 함: ${status.sampleGate.reason?.label}")
+                    }
+                } catch (e: Exception) {
+                    // 저장 실패가 수집 루프를 멈추지 않게 한다. 다음 틱에 다시 시도한다.
+                    Log.w(TAG, "샘플 저장 실패: ${e.javaClass.simpleName}")
+                }
+
                 // 틱이 1초에서 크게 벗어나면(백그라운드에서 CPU가 잠들었을 때 등) 바로 알 수 있게 남긴다.
                 val gap = result.gapMs
                 if (gap != null && gap > SLOW_TICK_MS) {
@@ -116,7 +168,9 @@ class CollectionService : Service() {
                     Log.i(TAG, "tick=${stats.ticks} fresh=${stats.freshTicks} stale=${stats.staleTicks} " +
                         "maxGap=${stats.maxGapMs}ms window=${stats.windowFill} bed=${result.bed} " +
                         "screen=${if (sensorHub.screenOn.value) "on" else "off"} " +
-                        "lux=${sensorHub.illuminanceLux.value?.value}")
+                        "lux=${sensorHub.illuminanceLux.value?.value} " +
+                        "saved=${DeviceInputs.recorderStatus.value.savedSamples}/${DeviceInputs.recorderStatus.value.savedEvents} " +
+                        "held=${DeviceInputs.recorderStatus.value.heldSamples}")
                 }
                 delay((TICK_MS - (SystemClock.elapsedRealtime() - tickAt)).coerceAtLeast(0L))
             }

@@ -1,0 +1,125 @@
+package com.example.posturetosleep.recording
+
+import com.example.posturetosleep.core.AppClock
+import com.example.posturetosleep.core.BedState
+import com.example.posturetosleep.core.ExperimentPhase
+import com.example.posturetosleep.core.GravityVector
+import com.example.posturetosleep.core.HomeState
+import com.example.posturetosleep.core.IdGenerator
+import com.example.posturetosleep.core.SessionState
+import com.example.posturetosleep.data.CollectionPhase
+import com.example.posturetosleep.data.local.EventEntity
+import com.example.posturetosleep.data.local.SensorSampleEntity
+import java.time.LocalTime
+
+/** 샘플을 저장하는 곳. Room 구현은 [RoomSampleSink]이고, 테스트는 메모리 가짜를 쓴다. */
+fun interface SampleSink {
+    suspend fun save(samples: List<SensorSampleEntity>)
+}
+
+/** 이벤트를 저장하는 곳. Room 구현은 [RoomEventSink]이다. */
+fun interface EventSink {
+    suspend fun save(event: EventEntity)
+}
+
+/** 1초 틱 하나에서 저장 여부를 정하는 데 필요한 값들. */
+data class TickInput(
+    /** 단조 증가 시계(ms). 화면 꺼짐 유예 시간 계산에 쓴다. */
+    val nowMs: Long,
+    /** 이번 틱에 쓸 수 있는 최신 중력 값. 센서 값이 오래돼서 쓸 수 없으면 null. */
+    val gravity: GravityVector?,
+    val illuminanceLux: Float?,
+    /** 히스테리시스를 거친 확정 침대 상태. */
+    val bed: BedState,
+    val screenOn: Boolean,
+    val phase: ExperimentPhase?,
+    val home: HomeState,
+    val settings: RecorderSettings,
+    val localTime: LocalTime,
+    val session: SessionInfo?
+)
+
+data class RecorderStatus(
+    val sampleGate: GateDecision = GateDecision.blocked(BlockReason.NO_PARTICIPANT),
+    val eventGate: GateDecision = GateDecision.blocked(BlockReason.NO_PARTICIPANT),
+    val heldSamples: Int = 0,
+    val savedSamples: Long = 0,
+    val savedEvents: Long = 0
+)
+
+/**
+ * 1초 틱마다 호출되어 샘플과 화면 켜짐·꺼짐 이벤트를 저장 조건([StorageGate])에 따라 저장한다.
+ *
+ * - 샘플: 조건을 만족하고 화면이 켜져 있을 때 저장한다. 화면이 꺼지면 [ScreenGraceBuffer]가 유예 동안
+ *   보류하고, 유예 안에 다시 켜지면 함께 저장하고 아니면 버린다. 모든 샘플에 그 순간의 `bed_state`를
+ *   붙이고, 진행 중인(`ACTIVE`) 세션이 있으면 세션 ID를 붙인다.
+ * - 화면 이벤트: 화면 상태가 바뀐 순간을 기록한다. 샘플 저장 조건 가운데 화면과 세션 상태는 보지 않는다.
+ *   이벤트 시각은 틱이 변화를 알아챈 시각이라 최대 1초의 오차가 있다.
+ *
+ * 참여자 ID가 없으면 아무것도 저장하지 않는다.
+ */
+class SampleRecorder(
+    private val samples: SampleSink,
+    private val events: EventSink,
+    private val ids: IdGenerator,
+    private val clock: AppClock,
+    graceMs: Long = SCREEN_OFF_GRACE_MS
+) {
+    private val buffer = ScreenGraceBuffer<SensorSampleEntity>(graceMs)
+    private val screen = ScreenEventDetector()
+    private var savedSamples = 0L
+    private var savedEvents = 0L
+
+    suspend fun onTick(input: TickInput): RecorderStatus {
+        val ctx = StorageContext(input.phase, input.localTime, input.settings, input.home, input.session)
+        val eventGate = StorageGate.forEvents(ctx)
+        val sampleGate = StorageGate.forSamples(ctx)
+        val participantId = input.settings.participantId
+        val sessionId = input.session?.takeIf { it.state == SessionState.ACTIVE }?.sessionId
+
+        // 화면 상태는 저장 조건과 상관없이 매 틱 갱신해서, 조건이 바뀐 직후 잘못된 변화를 만들지 않게 한다.
+        val screenEvent = screen.onTick(input.screenOn)
+        if (screenEvent != null && eventGate.allowed && participantId != null) {
+            events.save(
+                EventEntity(
+                    eventId = ids.newId(),
+                    participantId = participantId,
+                    sessionId = sessionId,
+                    eventType = screenEvent,
+                    occurredAt = clock.nowUtc()
+                )
+            )
+            savedEvents++
+        }
+
+        val sample = if (sampleGate.allowed && participantId != null) buildSample(input, participantId, sessionId) else null
+        val toSave = buffer.onTick(sample, sampleGate.allowed, input.screenOn, input.nowMs)
+        if (toSave.isNotEmpty()) {
+            samples.save(toSave)
+            savedSamples += toSave.size
+        }
+
+        return RecorderStatus(sampleGate, eventGate, buffer.heldCount, savedSamples, savedEvents)
+    }
+
+    private fun buildSample(input: TickInput, participantId: String, sessionId: String?): SensorSampleEntity? {
+        val gravity = input.gravity ?: return null
+        val phase = when (input.phase) {
+            ExperimentPhase.MEASURING -> CollectionPhase.MEASURING
+            ExperimentPhase.INTERVENING -> CollectionPhase.INTERVENING
+            else -> return null
+        }
+        return SensorSampleEntity(
+            sampleId = ids.newId(),
+            participantId = participantId,
+            sessionId = sessionId,
+            occurredAt = clock.nowUtc(),
+            gravityX = gravity.x,
+            gravityY = gravity.y,
+            gravityZ = gravity.z,
+            illuminanceLux = input.illuminanceLux?.toDouble(),
+            collectionPhase = phase,
+            bedState = input.bed
+        )
+    }
+}
