@@ -12,7 +12,7 @@ import com.example.posturetosleep.recording.ServiceSchedule
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.collectIndexed
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -105,7 +105,11 @@ object ServiceAlarms {
         CollectionService.stop(context)
     }
 
-    /** 앱 프로세스가 시작될 때부터 설정·단계가 바뀔 때마다 알람을 다시 예약한다. */
+    /**
+     * 앱 프로세스가 시작될 때부터 설정·단계가 바뀔 때마다 알람을 다시 예약한다. 지금이 구간 안이고 시작 조건이
+     * 맞으면 서비스도 바로 켠다. 알람이 지워졌거나 서비스가 죽은 날에도 앱을 열면 수집이 복구되게 하려는
+     * 것이다. 이미 수집 중이면 서비스 시작은 아무 일도 하지 않는다.
+     */
     fun observeChanges(app: Application, scope: CoroutineScope) {
         scope.launch {
             val settings = createLocalSettingsStore(app).settings
@@ -114,11 +118,12 @@ object ServiceAlarms {
             val phase = AppDatabase.getInstance(app).phaseCacheDao().observe()
                 .map { it?.phase }
                 .distinctUntilChanged()
-            combine(settings, phase) { s, p -> s to p }.collectIndexed { index, _ ->
-                // 첫 값은 프로세스 시작이다. 알람만 다시 걸고, 구간 안이어도 서비스는 시작하지 않는다.
-                // 이후 값은 앱 안에서 설정·단계가 바뀐 것이라 구간 안이면 바로 시작한다.
+            var first = true
+            combine(settings, phase) { s, p -> s to p }.collect {
+                val reason = if (first) "앱 시작" else "설정 변경"
+                first = false
                 try {
-                    sync(app, startIfInWindow = index > 0, reason = if (index == 0) "앱 시작" else "설정 변경")
+                    sync(app, startIfInWindow = true, reason = reason)
                 } catch (e: Exception) {
                     Log.w(CollectionService.TAG, "서비스 알람 예약 실패: ${e.javaClass.simpleName}")
                 }
