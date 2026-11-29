@@ -2,15 +2,12 @@ package com.example.posturetosleep.ui.main
 
 import android.content.Context
 import android.view.View
-import com.example.posturetosleep.ui.candidate.CandidateListModel
-import com.example.posturetosleep.ui.candidate.CandidateListScreen
-import com.example.posturetosleep.ui.candidate.DevTestCandidates
 import com.example.posturetosleep.ui.design.DesignKit
+import com.example.posturetosleep.ui.dev.DevMenuModel
+import com.example.posturetosleep.ui.dev.DevMenuScreen
 import com.example.posturetosleep.ui.design.DesignTokens
 import com.example.posturetosleep.ui.design.DesignTokens.Palette
 import com.example.posturetosleep.ui.design.LineIconDrawable
-import com.example.posturetosleep.ui.home.DeveloperModeScreen
-import com.example.posturetosleep.ui.home.NotConnectedDebugStatus
 import com.example.posturetosleep.ui.home.ParticipantInfoSource
 import com.example.posturetosleep.ui.home.ParticipantNavigator
 import com.example.posturetosleep.ui.home.ProfileScreen
@@ -18,7 +15,6 @@ import com.example.posturetosleep.ui.home.phaseLabel
 import com.example.posturetosleep.ui.onboarding.PermissionStatusSource
 import com.example.posturetosleep.ui.onboarding.PermissionsScreen
 import com.example.posturetosleep.ui.onboarding.SplashScreen
-import com.example.posturetosleep.ui.session.dev.DevInterventionScreen
 import com.example.posturetosleep.ui.settings.BedtimeSettings
 import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
 
@@ -28,7 +24,7 @@ import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
  * - 수면 일정: 요약 + 수정(2단계 화면)
  * - 권한 상태: 2단계 권한 화면을 "확인" 버튼으로 다시 씀
  * - 앱 정보
- * - 개발자 모드: **디버그 빌드에서만, 맨 아래에만**(11-29 결정). 기존 [DeveloperModeScreen]과 시험 기능을 그대로 연다.
+ * - 개발자 모드: **디버그 빌드에서만, 맨 아래 한 줄만**(11-29·6단계 결정). 개발자 메뉴(DevMenuScreen)에서 새 시험과 이전 시험을 연다.
  */
 class SettingsScreen(
     private val context: Context,
@@ -77,24 +73,13 @@ class SettingsScreen(
             addView(valueRow("버전", appVersion()))
         }, DesignKit.cardParams(c))
 
-        if (ProfileScreen.isDebugBuild(c)) {
+        // 6단계: 디버그 빌드에서만 "개발자 모드" 한 줄. 새 시험·이전 시험은 모두 개발자 메뉴([DevMenuScreen]) 안에서 연다.
+        if (DevMenuModel.visible(ProfileScreen.isDebugBuild(c))) {
             content.addView(DesignKit.sectionTitle(c, "개발자"))
             content.addView(DesignKit.card(c).apply {
                 addView(DesignKit.listRow(c, "개발자 모드", "디버그 빌드 전용 시험·진단",
                     leading = LineIconDrawable.view(c, LineIconDrawable.Icon.CODE, Palette.TEXT)) {
-                    navigator.open(DeveloperModeScreen(c, NotConnectedDebugStatus, navigator).root)
-                })
-                addView(DesignKit.divider(c))
-                // 4단계: 기존 시험 후보(FakeCandidateSource)로 후보 목록·3D 미리보기를 확인한다. 서버·A 상태·홈에 영향 없음.
-                addView(DesignKit.listRow(c, "후보 화면 시험", CandidateListModel.TEST_BANNER,
-                    leading = LineIconDrawable.view(c, LineIconDrawable.Icon.BED, Palette.TEXT)) {
-                    navigator.open(CandidateListScreen(c, DevTestCandidates(), navigator).root)
-                })
-                addView(DesignKit.divider(c))
-                // 5단계: 최종 개입 화면(확인 시트·유도·가림)을 가짜 A로 시험한다. 실제 AppCore·서버·기록과 무관.
-                addView(DesignKit.listRow(c, "개입 화면 시험", "시험 흐름 · 기록·서버 저장 안 함",
-                    leading = LineIconDrawable.view(c, LineIconDrawable.Icon.CLOCK, Palette.TEXT)) {
-                    navigator.open(DevInterventionScreen(c, store) { navigator.back() }.root)
+                    navigator.open(DevMenuScreen(c, store, navigator).root)
                 })
             }, DesignKit.cardParams(c))
         }

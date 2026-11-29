@@ -1,0 +1,112 @@
+package com.example.posturetosleep.ui.dev
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.view.Gravity
+import android.view.View
+import com.example.posturetosleep.ui.candidate.CandidateListScreen
+import com.example.posturetosleep.ui.candidate.DevTestCandidates
+import com.example.posturetosleep.ui.design.DesignKit
+import com.example.posturetosleep.ui.design.DesignTokens
+import com.example.posturetosleep.ui.design.DesignTokens.Palette
+import com.example.posturetosleep.ui.home.DebugStatusSource
+import com.example.posturetosleep.ui.home.DeveloperModeScreen
+import com.example.posturetosleep.ui.home.NotConnectedDebugStatus
+import com.example.posturetosleep.ui.home.ParticipantNavigator
+import com.example.posturetosleep.ui.session.dev.DevInterventionScreen
+import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
+
+/**
+ * 개발자 모드(6단계, 디버그 빌드 전용). 설정 탭 맨 아래 "개발자 모드" 한 줄로만 들어온다.
+ * - 상태(연결 전)·권한(Manifest 기준)·빌드 정보
+ * - 새 시험(최종 UI 기반)과 보존된 이전 시험을 한곳에서 연다. 이전 화면은 삭제·수정하지 않는다.
+ * - 모든 시험은 각자 가짜 A·시험 후보를 쓰며 실제 사용자 데이터·AppState·서버·이벤트 기록과 격리된다.
+ */
+class DevMenuScreen(
+    private val context: Context,
+    private val store: BedtimeSettingsStore,
+    private val navigator: ParticipantNavigator,
+    private val status: DebugStatusSource = NotConnectedDebugStatus
+) {
+    private val c = context
+    val root: View
+
+    init {
+        val page = DesignKit.page(c).apply {
+            addView(DesignKit.topBar(c, onBack = { navigator.back() }))
+            addView(DesignKit.screenTitle(c, "개발자 모드"))
+            addView(DesignKit.text(c, DevMenuModel.BANNER, DesignTokens.Type.CAPTION, Palette.WARNING, bold = true).apply {
+                val p = DesignTokens.dp(c, 12f)
+                setPadding(p, p, p, p)
+                gravity = Gravity.CENTER
+                background = DesignKit.roundRect(c, Palette.SURFACE, DesignTokens.Radius.BADGE).apply {
+                    setStroke(DesignTokens.dp(c, 1.2f), Palette.WARNING)
+                }
+            }, DesignKit.cardParams(c))
+
+            addView(DesignKit.sectionTitle(c, "상태 (연결 전)"))
+            addView(DesignKit.card(c).apply {
+                val rows = listOf(
+                    "앱 상태" to status.appState(), "트리거 조건" to status.triggerConditions(),
+                    "최근 10초 조도 중앙값" to status.illuminanceMedian10s(), "자세 각도 차이" to status.postureAngleDiff(),
+                    "30초 유지 타이머" to status.holdTimer30s(), "가림 진행률" to status.obscureProgress()
+                )
+                rows.forEachIndexed { i, (label, value) ->
+                    if (i > 0) addView(DesignKit.divider(c))
+                    addView(valueRow(label, DevMenuModel.statusValue(value)))
+                }
+            }, DesignKit.cardParams(c))
+
+            addView(DesignKit.sectionTitle(c, "권한 (실제 효과용)"))
+            addView(DesignKit.card(c).apply {
+                DevMenuModel.permissionRows(declaredPermissions(), grantedPermissions()).forEachIndexed { i, row ->
+                    if (i > 0) addView(DesignKit.divider(c))
+                    addView(valueRow(row.title, row.state))
+                }
+                addView(DesignKit.text(c, "권한 연결 전 기능은 각 시험 화면 안 미리보기로만 보여 줘요.",
+                    DesignTokens.Type.CAPTION, Palette.SUBTEXT).apply { setPadding(0, DesignTokens.dp(c, 8f), 0, 0) })
+            }, DesignKit.cardParams(c))
+
+            addView(DesignKit.sectionTitle(c, "빌드"))
+            addView(DesignKit.card(c).apply {
+                addView(valueRow("버전", appVersion()))
+                addView(DesignKit.divider(c))
+                addView(valueRow("빌드", "디버그"))
+            }, DesignKit.cardParams(c))
+
+            for ((section, entries) in DevMenuModel.sections()) {
+                addView(DesignKit.sectionTitle(c, section.title))
+                addView(DesignKit.card(c).apply {
+                    entries.forEachIndexed { i, e ->
+                        if (i > 0) addView(DesignKit.divider(c))
+                        addView(DesignKit.listRow(c, if (e.legacy) "${e.title} (이전)" else e.title, e.subtitle) { open(e) })
+                    }
+                }, DesignKit.cardParams(c))
+            }
+        }
+        root = DesignKit.scrollPage(c, page)
+    }
+
+    private fun open(e: DevEntry) = when (e) {
+        DevEntry.INTERVENTION_FINAL -> navigator.open(DevInterventionScreen(c, store) { navigator.back() }.root)
+        DevEntry.CANDIDATES -> navigator.open(CandidateListScreen(c, DevTestCandidates(), navigator).root)
+        DevEntry.GUIDE_3D -> navigator.open(DevGuideScreen(c) { navigator.back() }.root)
+        DevEntry.LEGACY_FLOW -> navigator.openInterventionFlowTest()
+        DevEntry.LEGACY_POSTURE -> navigator.openPostureEffectTest()
+        DevEntry.LEGACY_DEV_MODE -> navigator.open(DeveloperModeScreen(c, status, navigator).root)
+    }
+
+    private fun valueRow(title: String, value: String) = DesignKit.listRow(c, title,
+        trailing = DesignKit.text(c, value, DesignTokens.Type.CAPTION, Palette.SUBTEXT))
+
+    private fun declaredPermissions(): Set<String> = runCatching {
+        c.packageManager.getPackageInfo(c.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions?.toSet()
+    }.getOrNull() ?: emptySet()
+
+    private fun grantedPermissions(): Set<String> =
+        DevMenuModel.PERMISSIONS.map { it.second }.filter { c.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }.toSet()
+
+    private fun appVersion(): String = runCatching {
+        c.packageManager.getPackageInfo(c.packageName, 0).versionName
+    }.getOrNull() ?: "-"
+}

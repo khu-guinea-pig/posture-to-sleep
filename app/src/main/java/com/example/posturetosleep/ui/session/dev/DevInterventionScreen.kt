@@ -207,7 +207,13 @@ class DevInterventionScreen(
             appendLine("시험 시각: ${clock.wall().format(DT)}  화면: ${if (core.screenOn()) "켜짐" else "꺼짐"}")
             appendLine("세션: ${core.session}${core.sessionId?.let { " ($it)" } ?: " (세션 없음)"}")
             appendLine("단계: ${e?.stage ?: "-"} · 알림: ${e?.level ?: "-"} · 가림 ${e?.let { pct(it.obscureProgress) } ?: "-"}")
-            appendLine("가짜 A 유지: ${f(core.holdSeconds())}초 / 30초 · 목표: ${host.driver.presenter.judge.source ?: "없음"}")
+            val judge = host.driver.presenter.judge
+            appendLine("가짜 A 유지: ${f(core.holdSeconds())}초 / 30초")
+            // 6단계: 이전 진단 화면에만 있던 판정 상세를 함께 보여 준다.
+            appendLine("목표 출처: ${judge.source ?: "없음"}${judge.candidateId?.let { " ($it)" } ?: ""} · 머리 방향: " +
+                if (judge.head != null) "고정됨" else "없음(중력 방식)")
+            appendLine(j?.let { "판정: ${it.method.label} · 판정값 ${f(it.result.equivalentDegrees)} · 좌우 ${f(it.result.rollDiffDegrees)}° · " +
+                "위아래 ${f(it.result.pitchDiffDegrees)}°" } ?: "판정: ${if (sensor.running) "센서값 없음·목표 없음·일시정지" else "슬라이더(판정값만)"}")
             append("화면 꺼짐 누적: ${core.screenOffMinutes()?.let { "${f(it)}분 / 30분" } ?: "-"}")
         }
     }

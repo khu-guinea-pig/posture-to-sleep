@@ -3,6 +3,7 @@ package com.example.posturetosleep.ui.session
 import android.content.Context
 import android.view.Gravity
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import com.example.posturetosleep.ui.design.BottomSheetView
 import com.example.posturetosleep.ui.design.DesignKit
 import com.example.posturetosleep.ui.design.DesignTokens
@@ -29,6 +30,20 @@ class ConfirmSheet(context: Context, private val onAccept: () -> Unit, private v
         }
     }
     private var shown: InterventionView.Confirm? = null
+    /**
+     * 6단계: 시트 내용을 스크롤한다. 화면이 낮거나(가로·작은 화면·개발자 시험 영역) 글자가 커도 버튼과 안내가 잘리지 않게.
+     * 시트 높이는 부모를 넘지 않고, 넘치는 내용만 스크롤된다. 바깥을 눌러 닫히지 않는 동작은 그대로.
+     */
+    private val body = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+    private val scroll = ScrollView(c).apply {
+        isFillViewport = false
+        isVerticalScrollBarEnabled = true
+        addView(body)
+    }
+
+    init {
+        view.content.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+    }
 
     val isShowing: Boolean get() = view.isShowing
 
@@ -44,8 +59,9 @@ class ConfirmSheet(context: Context, private val onAccept: () -> Unit, private v
 
     private fun render(v: InterventionView.Confirm) {
         shown = v
-        val box = view.content
+        val box = body
         box.removeAllViews()
+        scroll.scrollTo(0, 0)
         box.addView(DesignKit.text(c, v.question, DesignTokens.Type.HEADLINE, bold = true).apply {
             setPadding(0, DesignTokens.dp(c, 12f), 0, DesignTokens.dp(c, 6f))
         })
