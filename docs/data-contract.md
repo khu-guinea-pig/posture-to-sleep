@@ -78,8 +78,8 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 | POSTURE\_SELECTED | 참여자가 자세 후보 선택 | `candidate_id`: UUID | 서버에 선택 저장 성공 후 기록 |
 | SENSOR\_UNAVAILABLE | 중력 센서 미지원·읽기 실패·권한 철회 | `sensor_type`: `GRAVITY`; `reason`: `UNSUPPORTED` / `READ_ERROR` / `PERMISSION_REVOKED` | 자세 샘플은 만들지 않음 |
 | MEASUREMENT\_UPLOAD\_COMPLETED | 5일 측정 샘플 업로드가 모두 성공한 시점 | `measurement_started_at`, `measurement_ended_at`: 시각 | 워커 분석 시작 조건 |
-| SCREEN\_TURNED\_ON | 스마트폰 화면이 켜질 때 | `{}` | 변경 시각은`occurred_at` |
-| SCREEN\_TURNED\_OFF | 스마트폰 화면이 꺼질 때 | `{}` | 변경 시각은`occurred_at` |
+| SCREEN\_TURNED\_ON | 스마트폰 화면이 켜질 때. 저장 구간이 시작될 때 이미 켜져 있으면 그 시각에 한 번 | `{}` | 변경 시각은`occurred_at` |
+| SCREEN\_TURNED\_OFF | 스마트폰 화면이 꺼질 때. 저장 구간이 시작될 때 이미 꺼져 있으면 그 시각에 한 번 | `{}` | 변경 시각은`occurred_at` |
 | TIMING\_INTERRUPTED | 재부팅으로 지속 시간 판정 초기화 | `reason`: `DEVICE_REBOOT`; `interrupted_timer_type`: `POSTURE_HOLD` / `SCREEN_OFF` | 중단 시각은`occurred_at` |
 | UPLOAD\_FAILED | 전송 실패 | `error_code`: 문자열; `retry_count`: 0 이상 정수 | 위치 정보·자유 입력은 기록하지 않음 |
 

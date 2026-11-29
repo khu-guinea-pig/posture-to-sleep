@@ -203,10 +203,54 @@ class SampleRecorderTest {
     // ---- 화면 이벤트 ----
 
     @Test
-    fun theFirstScreenStateIsNotRecordedAsAnEvent() = runTest {
-        recorder.onTick(tick(0))
+    fun theCurrentScreenStateIsRecordedWhenTheStorageConditionsFirstHold() = runTest {
+        recorder.onTick(tick(0, screenOn = true))
 
+        // 구간이 시작될 때 이미 켜져 있던 화면도 분석에서 알 수 있게 한 번 남긴다
+        assertEquals(listOf(EventType.SCREEN_TURNED_ON), events.saved.map { it.eventType })
+    }
+
+    @Test
+    fun anAlreadyOffScreenIsRecordedAsTurnedOffWhenTheConditionsFirstHold() = runTest {
+        recorder.onTick(tick(0, screenOn = false))
+
+        assertEquals(listOf(EventType.SCREEN_TURNED_OFF), events.saved.map { it.eventType })
+    }
+
+    @Test
+    fun noSnapshotWhileTheConditionsKeepHoldingOrStayClosed() = runTest {
+        recorder.onTick(tick(0, home = HomeState.AWAY))
+        recorder.onTick(tick(1, home = HomeState.AWAY))
         assertEquals(0, events.saved.size)
+
+        recorder.onTick(tick(2)) // 조건이 처음 충족: 한 번
+        recorder.onTick(tick(3))
+        recorder.onTick(tick(4))
+
+        assertEquals(1, events.saved.size)
+    }
+
+    @Test
+    fun aSnapshotIsRecordedAgainWhenTheConditionsReopen() = runTest {
+        recorder.onTick(tick(0)) // 시작: ON
+        recorder.onTick(tick(1, home = HomeState.AWAY)) // 집 밖으로 나가 조건이 닫힘
+        recorder.onTick(tick(2, home = HomeState.AWAY, screenOn = false)) // 닫힌 동안의 변화는 기록하지 않음
+        assertEquals(1, events.saved.size)
+
+        recorder.onTick(tick(3, screenOn = false)) // 다시 열림: 현재 상태(꺼짐)를 한 번
+
+        assertEquals(
+            listOf(EventType.SCREEN_TURNED_ON, EventType.SCREEN_TURNED_OFF),
+            events.saved.map { it.eventType }
+        )
+    }
+
+    @Test
+    fun aRealChangeOnTheTickTheConditionsOpenProducesASingleEvent() = runTest {
+        recorder.onTick(tick(0, time = LocalTime.of(15, 0))) // 구간 밖, 켜짐
+        recorder.onTick(tick(1, screenOn = false)) // 구간이 열리면서 꺼짐
+
+        assertEquals(listOf(EventType.SCREEN_TURNED_OFF), events.saved.map { it.eventType })
     }
 
     @Test
@@ -216,7 +260,7 @@ class SampleRecorderTest {
         recorder.onTick(tick(2))
 
         assertEquals(
-            listOf(EventType.SCREEN_TURNED_OFF, EventType.SCREEN_TURNED_ON),
+            listOf(EventType.SCREEN_TURNED_ON, EventType.SCREEN_TURNED_OFF, EventType.SCREEN_TURNED_ON),
             events.saved.map { it.eventType }
         )
         assertEquals("{}", events.saved.first().payloadJson)
@@ -228,7 +272,7 @@ class SampleRecorderTest {
         recorder.onTick(tick(0))
         recorder.onTick(tick(1, screenOn = false))
 
-        assertEquals(1, events.saved.size) // 꺼짐 이벤트는 샘플 보류와 상관없이 바로 저장
+        assertEquals(2, events.saved.size) // 처음 상태(켜짐)와 꺼짐. 꺼짐은 샘플 보류와 상관없이 바로 저장
         assertEquals(1, samples.saved.size)
     }
 
@@ -240,7 +284,7 @@ class SampleRecorderTest {
 
         assertEquals(0, events.saved.size)
 
-        recorder.onTick(tick(3, screenOn = false)) // 구간 안, 집 안에서 꺼짐: 기록
+        recorder.onTick(tick(3, screenOn = false)) // 구간 안, 집 안에서 조건이 열리며 꺼짐 상태: 기록
         assertEquals(listOf(EventType.SCREEN_TURNED_OFF), events.saved.map { it.eventType })
     }
 
@@ -249,7 +293,7 @@ class SampleRecorderTest {
         recorder.onTick(tick(0, phase = ExperimentPhase.INTERVENING))
         recorder.onTick(tick(1, phase = ExperimentPhase.INTERVENING, screenOn = false))
 
-        assertEquals(1, events.saved.size)
+        assertEquals(2, events.saved.size) // 처음 상태와 꺼짐
     }
 
     @Test
@@ -258,7 +302,7 @@ class SampleRecorderTest {
         recorder.onTick(tick(0, phase = ExperimentPhase.INTERVENING, session = paused))
         recorder.onTick(tick(1, phase = ExperimentPhase.INTERVENING, session = paused, screenOn = false))
 
-        assertEquals(1, events.saved.size)
+        assertEquals(2, events.saved.size)
         assertEquals(0, samples.saved.size)
     }
 
@@ -268,7 +312,7 @@ class SampleRecorderTest {
         recorder.onTick(tick(0, phase = ExperimentPhase.INTERVENING, session = active))
         recorder.onTick(tick(1, phase = ExperimentPhase.INTERVENING, session = active, screenOn = false))
 
-        assertEquals("s-1", events.saved.single().sessionId)
+        assertEquals(listOf("s-1", "s-1"), events.saved.map { it.sessionId })
     }
 
     @Test

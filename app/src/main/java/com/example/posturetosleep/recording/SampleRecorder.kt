@@ -9,6 +9,7 @@ import com.example.posturetosleep.core.IdGenerator
 import com.example.posturetosleep.core.SessionState
 import com.example.posturetosleep.data.CollectionPhase
 import com.example.posturetosleep.data.local.EventEntity
+import com.example.posturetosleep.data.local.EventType
 import com.example.posturetosleep.data.local.SensorSampleEntity
 import java.time.LocalTime
 
@@ -53,8 +54,9 @@ data class RecorderStatus(
  * - 샘플: 조건을 만족하고 화면이 켜져 있을 때 저장한다. 화면이 꺼지면 [ScreenGraceBuffer]가 유예 동안
  *   보류하고, 유예 안에 다시 켜지면 함께 저장하고 아니면 버린다. 모든 샘플에 그 순간의 `bed_state`를
  *   붙이고, 진행 중인(`ACTIVE`) 세션이 있으면 세션 ID를 붙인다.
- * - 화면 이벤트: 화면 상태가 바뀐 순간을 기록한다. 샘플 저장 조건 가운데 화면과 세션 상태는 보지 않는다.
- *   이벤트 시각은 틱이 변화를 알아챈 시각이라 최대 1초의 오차가 있다.
+ * - 화면 이벤트: 화면 상태가 바뀐 순간을 기록하고, 저장 조건이 처음 충족된 순간(구간 시작 등)에는 현재 화면
+ *   상태를 한 번 기록한다. 샘플 저장 조건 가운데 화면과 세션 상태는 보지 않는다. 이벤트 시각은 틱이 알아챈
+ *   시각이라 최대 1초의 오차가 있다.
  *
  * 참여자 ID가 없으면 아무것도 저장하지 않는다.
  */
@@ -67,6 +69,7 @@ class SampleRecorder(
 ) {
     private val buffer = ScreenGraceBuffer<SensorSampleEntity>(graceMs)
     private val screen = ScreenEventDetector()
+    private var eventGateWasOpen = false
     private var savedSamples = 0L
     private var savedEvents = 0L
 
@@ -78,7 +81,17 @@ class SampleRecorder(
         val sessionId = input.session?.takeIf { it.state == SessionState.ACTIVE }?.sessionId
 
         // 화면 상태는 저장 조건과 상관없이 매 틱 갱신해서, 조건이 바뀐 직후 잘못된 변화를 만들지 않게 한다.
-        val screenEvent = screen.onTick(input.screenOn)
+        val screenChange = screen.onTick(input.screenOn)
+
+        // 저장 조건이 막 충족되었다면(구간 시작, 집 안 진입, 서비스 시작 시점 포함) 바뀐 것이 없어도 현재 화면
+        // 상태를 한 번 남긴다. 구간이 시작될 때 이미 켜져 있던 화면을 분석에서 알 수 있게 하려는 것이다.
+        // 같은 틱에 실제 변화도 있었다면 이벤트는 하나만 만든다.
+        val gateOpened = eventGate.allowed && !eventGateWasOpen
+        eventGateWasOpen = eventGate.allowed
+        val screenEvent = when {
+            gateOpened -> if (input.screenOn) EventType.SCREEN_TURNED_ON else EventType.SCREEN_TURNED_OFF
+            else -> screenChange
+        }
         if (screenEvent != null && eventGate.allowed && participantId != null) {
             events.save(
                 EventEntity(
