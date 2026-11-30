@@ -27,9 +27,8 @@ class MeasurementCompletionTest {
         start: Instant? = started,
         now: Instant = ended,
         pending: Int = 0,
-        measuringConflicts: Int = 0,
         already: Boolean = false
-    ) = Input(start, now, pending, measuringConflicts, already)
+    ) = Input(start, now, pending, already)
 
     // ---- 순수 판정 ----
 
@@ -41,8 +40,6 @@ class MeasurementCompletionTest {
     @Test fun noStartTime() = assertEquals(Decision.NO_START_TIME, MeasurementCompletion.decide(input(start = null)))
 
     @Test fun pendingBlocks() = assertEquals(Decision.PENDING_REMAINS, MeasurementCompletion.decide(input(pending = 1)))
-
-    @Test fun conflictBlocks() = assertEquals(Decision.CONFLICT_EXISTS, MeasurementCompletion.decide(input(measuringConflicts = 1)))
 
     @Test fun alreadyCreated() = assertEquals(Decision.ALREADY_CREATED, MeasurementCompletion.decide(input(already = true)))
 
@@ -104,13 +101,14 @@ class MeasurementCompletionTest {
     }
 
     @Test
-    fun notCreatedWhenAConflictExists() = runTest {
+    fun aSampleConflictDoesNotBlock() = runTest {
+        // 충돌은 다시 보내지 않아 풀리지 않는다. 막으면 참여자가 MEASURING에 갇히므로 이벤트를 만든다.
         val row = sampleRow(1)
         store.add(row)
         api.serverSamples[row.sampleId] = row.toUpload().copy(illuminanceLux = 1.0)
         engine().run()
         assertEquals(SyncStatus.CONFLICT, store.samples.getValue(row.sampleId).syncStatus)
-        assertTrue(completions().isEmpty())
+        assertEquals(1, completions().size)
     }
 
     @Test
@@ -128,10 +126,10 @@ class MeasurementCompletionTest {
     }
 
     @Test
-    fun aSampleConflictJustBeforeThePeriodEndedBlocks() = runTest {
+    fun aSampleConflictJustBeforeThePeriodEndedDoesNotBlock() = runTest {
         store.add(sampleRow(1, status = SyncStatus.CONFLICT, recordedAt = ended.minusMillis(1)))
         engine().run()
-        assertTrue(completions().isEmpty())
+        assertEquals(1, completions().size)
     }
 
     @Test

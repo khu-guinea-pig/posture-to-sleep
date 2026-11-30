@@ -13,21 +13,21 @@ import java.time.Instant
  * 3. 측정 기간(시작 ~ 시작 + 5일) 안에 기록된 `MEASURING` 샘플 중 전송 대기(`PENDING`)가 없다. 기간이 끝난 뒤에
  *    쌓인 샘플은 보지 않는다. 샘플이 0개여도 충족으로 본다(서버가 `NO_SAMPLES`로 처리하므로 참여자가
  *    `MEASURING`에 영영 갇히지 않게 하려는 선택).
- * 4. 같은 범위의 샘플에 충돌(`CONFLICT`)이 없다(충돌이 있으면 측정 데이터가 온전한지 알 수 없다). 이벤트의
- *    충돌은 분석 입력이 아니라서 보지 않는다.
- * 5. 같은 종류의 이벤트가 로컬에 아직 없다(전송 상태 무관, 정확히 한 번).
+ * 4. 같은 종류의 이벤트가 로컬에 아직 없다(전송 상태 무관, 정확히 한 번).
+ *
+ * 충돌(`CONFLICT`) 샘플은 막지 않는다. 충돌은 같은 UUID의 행이 서버에 이미 있다는 뜻이라 분석은 서버 행으로
+ * 진행할 수 있고, 충돌은 다시 보내지 않아 풀리지 않으므로 막으면 참여자가 `MEASURING`에 영영 갇힌다.
+ * 충돌 자체는 업로드할 때 로그로 남는다([SyncEngine]).
  */
 object MeasurementCompletion {
     val MEASUREMENT_PERIOD: Duration = Duration.ofDays(5)
 
-    enum class Decision { CREATE, NO_START_TIME, TOO_EARLY, PENDING_REMAINS, CONFLICT_EXISTS, ALREADY_CREATED }
+    enum class Decision { CREATE, NO_START_TIME, TOO_EARLY, PENDING_REMAINS, ALREADY_CREATED }
 
     data class Input(
         val measurementStartedAt: Instant?,
         val now: Instant,
         val measuringPending: Int,
-        /** 측정 기간 안에 기록된 `MEASURING` 샘플 중 `CONFLICT`의 수. */
-        val measuringConflicts: Int,
         val alreadyCreated: Boolean
     )
 
@@ -36,7 +36,6 @@ object MeasurementCompletion {
         return when {
             input.alreadyCreated -> Decision.ALREADY_CREATED
             input.now.isBefore(endOf(started)) -> Decision.TOO_EARLY
-            input.measuringConflicts > 0 -> Decision.CONFLICT_EXISTS
             input.measuringPending > 0 -> Decision.PENDING_REMAINS
             else -> Decision.CREATE
         }
