@@ -227,6 +227,39 @@ class AppCoreImplTest {
     }
 
     @Test
+    fun expireConfirmationReturnsToIdleWithoutRecordingAnEvent() = harnessTest { h ->
+        h.reachConfirmation()
+        val before = h.types
+
+        h.inputs.triggerSatisfied.value = false
+        h.core.expireConfirmation()
+
+        assertEquals(SessionState.IDLE, h.core.state.value.session)
+        assertEquals(before, h.types)
+        assertEquals(listOf(EventType.POSTURE_SELECTED, EventType.CONFIRMATION_SHOWN), h.types)
+
+        // 거절이 아니므로 10분 대기 없이 조건이 다시 충족되면 바로 새 확인이 시작된다
+        h.inputs.triggerSatisfied.value = true
+        h.core.evaluateTrigger()
+        assertEquals(SessionState.CONFIRMATION, h.core.state.value.session)
+    }
+
+    @Test
+    fun expireConfirmationDoesNothingOutsideConfirmation() = harnessTest { h ->
+        h.core.expireConfirmation()
+        assertEquals(SessionState.IDLE, h.core.state.value.session)
+        assertEquals(emptyList<EventType>(), h.types)
+
+        h.reachConfirmation()
+        h.core.dispatch(AppCommand.AcceptIntervention)
+        val before = h.types
+        h.core.expireConfirmation()
+
+        assertEquals(SessionState.ACTIVE, h.core.state.value.session)
+        assertEquals(before, h.types)
+    }
+
+    @Test
     fun screenOffTimeoutClosesTheSessionAndNewDayClearsIt() = harnessTest { h ->
         h.reachConfirmation()
         h.core.dispatch(AppCommand.AcceptIntervention)
