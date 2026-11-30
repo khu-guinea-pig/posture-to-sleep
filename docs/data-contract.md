@@ -55,7 +55,7 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 
 ## 4. 분석 적재 경계
 
-- `MEASUREMENT_UPLOAD_COMPLETED`는 5일 측정 기간의 모든 선행 샘플 업로드가 확인된 뒤 전송한다. 분석 워커는 이 사건이 확인된 참여자를 처리한다.
+- `MEASUREMENT_UPLOAD_COMPLETED`는 5일 측정 기간의 모든 선행 샘플 업로드가 확인된 뒤 전송한다. 충돌로 기록된 샘플은 서버에 같은 UUID의 행이 이미 있으므로 기다리지 않는다. 분석 워커는 이 사건이 확인된 참여자를 처리한다.
 - 워커는 분석 전에 `start_analysis`로 시도를 기록하고 `ANALYZING`으로 전환한다. 후보를 하나 이상 얻은 경우에만 `complete_analysis`로 후보 저장과 `INTERVENING` 전환을 한 트랜잭션에서 완료하고, 실패·후보 0개는 `fail_analysis`로 시도 마감과 `FAILED` 전환을 함께 처리한다. 성공 후 자동 재분석이나 후보 교체는 하지 않는다. 실패·재시도의 상태 전이는 [시스템 구조와 상태 전이](architecture.md#51-실험-단계-supabase-저장-analysisworker-변경)를 따른다.
 
 ## 5. 이벤트 카탈로그
