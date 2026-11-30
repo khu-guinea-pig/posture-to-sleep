@@ -11,8 +11,8 @@
    - 최근 10초 조도 중앙값 < 10 lux
    - 앱 내장 모델이 침대 안으로 판정한 상태에서 스마트폰 사용 5분
    - 목표 취침 시각 30분 전부터 기상 시각까지
-2. **넛지 1 · 목표 자세 유도**: 현재 자세와 목표 자세의 각도 차이에 따라 화면 채도를 조절한다. 목표 자세 도달 각도는 실험하며 결정한다.
-3. **넛지 2 · 스마트폰 사용 중단**: 목표 자세를 30초 유지하면 점진적 화면 가림을 시작한다. 구체적인 표현과 진행 방식은 프로토타입을 보며 결정한다.
+2. **넛지 1 · 목표 자세 유도**: 목표 자세에서 벗어나면 단계적으로 알린다. 벗어나기 시작하면 화면 테두리, 더 벗어나면 휴대폰 흑백으로 바뀐다. 기준 각도는 실험하며 정한다.
+3. **넛지 2 · 스마트폰 사용 중단**: 목표 자세를 30초 유지하면 점진적 화면 가림을 시작한다. 목표 취침 시각까지 화면 모서리부터 가린 면적이 늘어나며, 가림은 반투명이라 화면을 계속 쓸 수 있다.
 
 모든 넛지는 사용을 막지 않는다. 사용자는 약간 불편한 상태로 계속 쓸 수도 있다.
 
@@ -51,9 +51,15 @@
 | --- | --- | --- |
 | `app/src/main/java/com/example/posturetosleep/core` | A ↔ B, C → A | 앱 상태·명령과 침대 분류 모델 인터페이스 |
 | `app/src/main/java/com/example/posturetosleep/data` | A/B ↔ C | Supabase 전송 DTO와 API 인터페이스 |
-| `app/src/main/java/com/example/posturetosleep/ui` | B | 앱 실행 진입점 |
+| `app/src/main/java/com/example/posturetosleep/ui` | B | 온보딩·홈·자세 후보 선택·개입 화면과 화면 효과(흑백·가림). `AppState`를 읽고 `AppCommand`를 보낸다 |
 
-Android SDK와 JDK 21을 설치한 뒤 `./gradlew :app:assembleDebug`로 빌드한다. 현재 화면에는 준비 메시지만 표시하며 센서 수집, 화면 개입, 로컬 저장, Supabase 연결은 아직 구현하지 않았다.
+Android SDK와 JDK 21을 설치한 뒤 `./gradlew :app:assembleDebug`로 빌드한다.
+
+### 실기기 준비(화면 효과)
+
+- 다른 앱 위의 화면 가림·자세 테두리: 앱 권한 화면에서 "다른 앱 위에 표시"를 허용한다.
+- 휴대폰 기본 흑백: 일반 앱이 받을 수 없는 권한이라 연구자가 PC에서 기기마다 한 번 부여한다. 부여하지 않으면 흑백만 건너뛴다.
+  `adb shell pm grant com.example.posturetosleep android.permission.WRITE_SECURE_SETTINGS`
 
 ## Supabase 연결 주입
 
