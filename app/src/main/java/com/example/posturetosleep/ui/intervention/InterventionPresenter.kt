@@ -2,7 +2,6 @@ package com.example.posturetosleep.ui.intervention
 
 import com.example.posturetosleep.core.AppCommand
 import com.example.posturetosleep.core.GravityVector
-import com.example.posturetosleep.core.InterventionStage
 import com.example.posturetosleep.core.SessionState
 import com.example.posturetosleep.data.PostureCandidate
 import java.time.ZonedDateTime
@@ -11,9 +10,7 @@ import java.time.ZonedDateTime
 data class InterventionFrame(
     val effect: EffectState,
     /** 이번 프레임에 새로 띄울 목표 시각 안내. 없으면 null. */
-    val guidance: String?,
-    /** 화면을 다시 켠 직후 첫 프레임(꺼지기 직전 상태 복원)이면 true. */
-    val restoredAfterScreenOn: Boolean
+    val guidance: String?
 )
 
 /**
@@ -23,11 +20,14 @@ data class InterventionFrame(
  * 입력(일반 경로는 [com.example.posturetosleep.ui.session.AppCoreInterventionSource]가 채운다):
  * - 세션 상태·세션 ID: `AppState.session`, `AppState.sessionId` → [onSession]
  * - 이번 세션의 날짜가 붙은 목표 취침 시각: AppState에 없어 B가 수면 일정으로 정함 → [onSession]의 `sessionTarget`
- * - 현재 자세: `AppState.gravity`·화면 회전(회전 벡터는 계약에 없음) → [onPosture]([PostureJudge]로 판정).
- *   판정값을 직접 넣는 기존 경로 [onDeviation]도 그대로 쓸 수 있다(슬라이더 시험).
+ * - 현재 자세: `AppState.gravity`·화면 회전(회전 벡터는 계약에 없음) → [onPosture].
+ *   영역(목표 안/밖)은 기기 축 원시 중력과 목표의 각도로 정하고([PostureZoneTracker], 15°·10초 윈도우),
+ *   3D 안내 좌표는 기존 [PostureJudge]로 만든다. 각도를 직접 넣는 [onAngle]은 슬라이더 시험용이다.
  * - 목표 자세: `AppState.selectedTarget` → [setSelectedTarget](개발자 시험은 [setCandidateTarget])
- * - 30초 유지 완료 신호: B의 [com.example.posturetosleep.ui.session.HoldTracker] → [onHoldCompleted]
  * - 화면 켜짐·꺼짐: `PowerManager.isInteractive` → [onScreen]
+ *
+ * [보류 11-30] 영역이 바뀔 때의 기록(`StageChanged`·`TargetPostureHeld`)은 팀 합의 전까지 보내지 않는다.
+ * 연결할 때는 [onZoneChanged] 한 곳에서 보낸다.
  */
 class InterventionPresenter(
     val controller: InterventionEffectController = InterventionEffectController(),
@@ -47,7 +47,10 @@ class InterventionPresenter(
     var screenOn: Boolean = true
         private set
     private var sessionId: String? = null
-    private var pendingRestore: EffectState? = null
+    /** 마지막으로 윈도우에 넣은 입력(같은 센서값을 두 번 넣지 않으려고 참조로 비교한다). */
+    private var lastSampleKey: Any? = null
+    /** 직전 프레임의 영역(효과가 켜져 있을 때만). 바뀌면 [onZoneChanged]. */
+    private var lastZone: PostureZone? = null
 
     /**
      * A가 발행한 세션 상태를 반영한다.
@@ -80,56 +83,44 @@ class InterventionPresenter(
                 // [문서] CLOSED(화면 꺼짐 30분)·CANCELLED_TODAY·IDLE: 화면 효과와 보류된 안내를 해제한다.
                 this.sessionId = null
                 this.sessionTarget = null
-                pendingRestore = null
                 guidance.clear()
             }
         }
-        // [main 기준·US-07] 2단계에서 재개하면 단계는 그대로, 가림은 재개 시각부터 목표 취침 시각까지 0%부터 다시.
-        if (previous == SessionState.PAUSED && state == SessionState.ACTIVE) {
-            this.sessionTarget?.let { controller.restartObscuring(nowMs, ObscureSchedule.durationMs(nowWall, it)) }
-        }
     }
 
 
-    /**
-     * [PostureDeviation] 판정값(20 = 경계). 채도([SaturationCurve])와 단계식 알림([PostureAlertTracker])을 함께 계산한다.
-     * @param nowMs 단계 판정 지연(0.5초)을 재는 단조 증가 시계 값
-     */
-    fun onDeviation(equivalentDegrees: Double?, nowMs: Long) = controller.onDeviation(equivalentDegrees, nowMs)
-
-    /**
-     * A의 30초 유지 완료 신호. 1단계였다면 2단계를 시작하고 명령을 보낸다.
-     * [A와 확인] 기록 순서 제안: `TargetPostureHeld` → `StageChanged(GUIDING → OBSCURING)` 각 한 번.
-     * @return 2단계가 시작됐으면 true
-     */
-    fun onHoldCompleted(nowMs: Long, nowWall: ZonedDateTime): Boolean {
-        val target = sessionTarget
-        val duration = target?.let { ObscureSchedule.durationMs(nowWall, it) }
-            ?: return false // 목표 시각을 모르면 가림을 시작하지 않는다(실연동 시 A가 반드시 제공)
-        if (!controller.onHoldCompleted(nowMs, duration)) return false
-        dispatch(AppCommand.TargetPostureHeld)
-        dispatch(AppCommand.StageChanged(InterventionStage.GUIDING, InterventionStage.OBSCURING))
-        return true
+    /** 자세 입력이 없는 틱(센서값 없음). 판단 주기는 그대로 돌아 "끊김"을 알 수 있게 한다. */
+    fun onNoPosture(nowMs: Long) {
+        if (controller.session == SessionState.ACTIVE) controller.onGravity(null, nowMs)
     }
 
+    /** [개발자 시험] 목표와의 각도(°)를 직접 넣는다(슬라이더). 효과가 켜져 있을 때만 반영된다. */
+    fun onAngle(angleDegrees: Double?, nowMs: Long) = controller.onAngle(angleDegrees, nowMs)
+
     /**
-     * 화면 켜짐·꺼짐. 세션 종료(30분) 판정은 A가 한다. B는 꺼질 때 상태를 기억하고, 켜지면 첫 프레임을 복원한다.
-     * 화면 켜짐·꺼짐만으로 Pause/Resume 명령을 보내지 않는다.
-     */
-    /**
-     * 실제 판정 흐름: 센서 입력을 [PostureJudge]로 판정해 [onDeviation]에 넣는다.
+     * 실제 판정 흐름.
+     * - 영역: 기기 축 원시 중력(회전 행렬만 있으면 거기서 구함)을 [InterventionEffectController.onGravity]에 넣는다.
+     *   화면 회전 보정을 하지 않는다(후보의 대표 벡터도 기기 축 원시 중력이다).
+     * - 3D 안내: [PostureJudge]의 판정(기존 좌표)을 돌려준다.
      * - PAUSED에서는 판정하지 않고 null(문서: 일시정지 중 수집·효과·판정 중단).
      * - ACTIVE가 아니면(세션 전 등) 화면 표시용으로 판정만 돌려주고 효과에는 넣지 않는다.
-     * @return 이번 판정. 목표가 없거나 입력을 쓸 수 없으면 null
+     * @return 3D 안내용 판정. 목표가 없거나 입력을 쓸 수 없으면 null
      */
     fun onPosture(input: PostureInput, nowMs: Long): Judgement? {
         lastInput = input
         val session = controller.session
         if (session == SessionState.PAUSED) return null
         if (anchorPending && session == SessionState.ACTIVE) anchorPending = !judge.anchorHead(input)
-        val result = judge.judge(input)
-        if (session == SessionState.ACTIVE) onDeviation(result?.result?.equivalentDegrees, nowMs)
-        return result
+        if (session == SessionState.ACTIVE) {
+            // 새 센서값일 때만 윈도우에 넣는다(타이머 횟수로 평균을 내지 않는다). 일반 경로는 A가 1초마다 바꾸는
+            // `AppState.gravity` 객체, 개발자 센서는 이벤트마다 새로 만드는 회전 행렬이 바뀌면 새 값이다.
+            val key: Any? = input.rotationMatrix ?: input.gravity
+            val fresh = key != null && key !== lastSampleKey
+            if (fresh) lastSampleKey = key
+            val raw = if (fresh) input.gravity ?: input.rotationMatrix?.let { PostureJudge.gravityFromRotation(it) } else null
+            controller.onGravity(raw, nowMs)
+        }
+        return judge.judge(input)
     }
 
     /**
@@ -155,21 +146,37 @@ class InterventionPresenter(
         return judge.captureCurrentAsTarget(input)
     }
 
-    fun onScreen(on: Boolean, nowMs: Long) {
+    /**
+     * 화면 켜짐·꺼짐. 세션 종료(30분) 판정은 A가 한다. 꺼진 동안의 자세는 판정에 쓰지 않고, 켜지면 빈 윈도우부터 다시 판정한다.
+     * 화면 켜짐·꺼짐만으로 Pause/Resume 명령을 보내지 않는다.
+     */
+    fun onScreen(on: Boolean, @Suppress("UNUSED_PARAMETER") nowMs: Long) {
         if (on == screenOn) return
         screenOn = on
-        if (!on) controller.onScreenOff(nowMs) else pendingRestore = controller.onScreenOn(nowMs)
+        if (!on) controller.onScreenOff() else controller.onScreenOn()
     }
 
     /** 다음 프레임. */
     fun frame(nowMs: Long): InterventionFrame {
         val active = controller.session == SessionState.ACTIVE
         val message = guidance.update(nowMs, visible = active && screenOn)
-        val restore = pendingRestore
-        pendingRestore = null
-        return if (restore != null) InterventionFrame(restore, message, restoredAfterScreenOn = true)
-        else InterventionFrame(controller.stateAt(nowMs), message, restoredAfterScreenOn = false)
+        val effect = controller.state()
+        val zone = if (effect.effectsOn) effect.zone else null
+        if (zone != lastZone) {
+            val from = lastZone
+            lastZone = zone
+            if (from != null && zone != null) onZoneChanged(from, zone)
+        }
+        return InterventionFrame(effect, message)
     }
+
+    /**
+     * 개입 중 영역이 바뀌었다(OUTSIDE ↔ WITHIN). [보류 11-30] 기록 방식이 정해지지 않아 지금은 명령을 보내지 않는다.
+     * 후보안: OUTSIDE = `GUIDING`, WITHIN = `OBSCURING`으로 `StageChanged(다른 쪽 → 지금)`을 보낸다(A가 이미 그 단계면
+     * 거부되어 기록되지 않는다). `TargetPostureHeld`(30초 이상)는 WITHIN이 30초 이어질 때마다.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    private fun onZoneChanged(from: PostureZone, to: PostureZone) = Unit
 
     /** 시작 확인 응답(알림 또는 앱 안 확인 UI). 재시도 타이머는 만들지 않는다(10분 재평가는 A). */
     fun respond(content: ConfirmationContent, accepted: Boolean) = dispatch(content.commandFor(accepted))

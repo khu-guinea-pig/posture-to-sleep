@@ -3,8 +3,8 @@ package com.example.posturetosleep.ui.guide
 /**
  * [시험값] 3D 자세 안내 설정. 한곳에서 바꿀 수 있게 모았다.
  *
- * 표시 조건은 기존 단계식 알림을 따른다: [com.example.posturetosleep.ui.intervention.AlertLevel.GRAYSCALE]일 때
- * 보여 주고, 흑백이 꺼질 때 함께 끈다(흑백 경계 좌우 20°·위아래 40°, 해제는 좌우 18°).
+ * 표시 조건(11-30): 목표 자세 밖([com.example.posturetosleep.ui.intervention.PostureZone.OUTSIDE], 15° 초과)일 때
+ * 흑백과 함께 보여 주고, 목표 안으로 들어오면 끈다.
  */
 data class GuideConfig(
     /** 캐릭터 불투명도(최종 값). 다른 앱 위 창에서는 창 불투명도(최대 0.8)를 넘을 수 없다. */

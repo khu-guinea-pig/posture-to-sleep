@@ -13,15 +13,17 @@ enum class DevSection(val title: String) {
  */
 enum class DevEntry(val section: DevSection, val title: String, val subtitle: String, val legacy: Boolean) {
     INTERVENTION_FINAL(DevSection.INTERVENTION, "개입 흐름 시험",
-        "주 시험 · 최종 화면(확인 시트·1단계 유도·2단계 가림) + 가짜 A·가짜 시계", false),
+        "주 시험 · 최종 화면(확인 시트·목표 밖 흑백+3D 안내·목표 안 모서리 가림) + 가짜 A·가짜 시계", false),
+    MASK_COMPARE(DevSection.INTERVENTION, "화면 가림 비교 시험",
+        "검정·블러·불투명 유리·없음 · 크기·곡률·강도 조절(실제 개입에도 적용) · 미리보기 · 다른 앱 위 시험", false),
     CANDIDATES(DevSection.POSTURE, "후보 화면 시험",
         "시험 후보로 후보 목록·3D 목표 미리보기·시험 선택", false),
     GUIDE_3D(DevSection.POSTURE, "3D 자세 안내 시험",
         "실제 센서·목표 캡처·시험 후보 · 판정값·방식·출처·좌우·위아래", false),
     LEGACY_FLOW(DevSection.LEGACY, "개입 흐름 진단",
-        "이전 글자 화면 · 같은 가짜 A 규칙 · 머리 방향 표시·명령 기록 (최종 화면 아님)", true),
+        "이전 글자 화면 · 같은 가짜 A 규칙 · 머리 방향 표시·명령 기록 (최종 화면 아님, 11-30 새 방식으로 최소 수정)", true),
     LEGACY_POSTURE(DevSection.LEGACY, "자세·효과 시험",
-        "이전 화면 · X/Y/Z 축별 가짜 중력 · 센서값 없음 · 수동 세션 전이 (가짜 A 규칙 없음)", true),
+        "이전 화면 · X/Y/Z 축별 가짜 중력 · 센서값 없음 · 수동 세션 전이 (11-30 새 방식으로 최소 수정)", true),
     LEGACY_DEV_MODE(DevSection.LEGACY, "이전 개발자 화면",
         "예전 개발자 모드(실시간 상태·시험 버튼 2개). 같은 내용이 이 메뉴에 있음", true)
 }
@@ -75,8 +77,8 @@ object DevMenuModel {
         "자세 편차 표시" to listOf(DevEntry.GUIDE_3D, DevEntry.INTERVENTION_FINAL, DevEntry.LEGACY_FLOW),
         "판정 방식 표시" to listOf(DevEntry.GUIDE_3D, DevEntry.INTERVENTION_FINAL, DevEntry.LEGACY_FLOW),
         "목표 출처 표시" to listOf(DevEntry.GUIDE_3D, DevEntry.INTERVENTION_FINAL, DevEntry.LEGACY_FLOW),
-        "채도·흑백·테두리·가림 효과 시험" to listOf(DevEntry.INTERVENTION_FINAL, DevEntry.LEGACY_FLOW, DevEntry.LEGACY_POSTURE),
-        "30초 유지 시험" to listOf(DevEntry.INTERVENTION_FINAL, DevEntry.LEGACY_FLOW, DevEntry.LEGACY_POSTURE),
+        "흑백·모서리 가림 효과 시험" to listOf(DevEntry.INTERVENTION_FINAL, DevEntry.MASK_COMPARE),
+        "가림 방식 비교·다른 앱 위 시험" to listOf(DevEntry.MASK_COMPARE),
         "개입 확인 시트 시험" to listOf(DevEntry.INTERVENTION_FINAL),
         "수락·거절·10분 뒤 재확인" to listOf(DevEntry.INTERVENTION_FINAL, DevEntry.LEGACY_FLOW),
         "일시정지·재개·오늘 개입 취소" to listOf(DevEntry.INTERVENTION_FINAL, DevEntry.LEGACY_FLOW, DevEntry.LEGACY_POSTURE),

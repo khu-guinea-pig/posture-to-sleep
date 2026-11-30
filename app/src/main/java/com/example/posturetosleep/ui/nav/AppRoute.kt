@@ -59,6 +59,8 @@ sealed class AppRoute(val key: String) {
         override val devOnly get() = true
     }
     data object DevLegacyMode : AppRoute("dev_legacy_mode") { override val devOnly get() = true }
+    /** 11-30: 화면 가림 비교 시험(검정·블러·불투명 유리·없음). */
+    data object DevMaskTest : AppRoute("dev_mask_test") { override val devOnly get() = true }
 
     companion object {
         private const val PREVIEW_PREFIX = "candidate_preview:"
@@ -70,7 +72,7 @@ sealed class AppRoute(val key: String) {
                 Home, Records, Settings, EditSleepSchedule, SettingsPermissions, CandidateList,
                 InterventionGuiding, InterventionObscuring,
                 DevMode, DevFlowTest, DevPostureTest, DevGuideTest,
-                DevInterventionTest, DevCandidateTest, DevLegacyMode
+                DevInterventionTest, DevCandidateTest, DevLegacyMode, DevMaskTest
             ).associateBy { it.key }
         }
 

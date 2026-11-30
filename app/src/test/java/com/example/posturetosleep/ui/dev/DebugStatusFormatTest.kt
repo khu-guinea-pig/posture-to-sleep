@@ -9,7 +9,9 @@ import com.example.posturetosleep.core.SessionState
 import com.example.posturetosleep.core.TargetPosture
 import com.example.posturetosleep.trigger.TriggerBlock
 import com.example.posturetosleep.trigger.TriggerStatus
-import com.example.posturetosleep.ui.session.HoldStatus
+import com.example.posturetosleep.ui.intervention.EffectState
+import com.example.posturetosleep.ui.intervention.PostureZone
+import com.example.posturetosleep.ui.intervention.ZoneStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -31,9 +33,11 @@ class DebugStatusFormatTest {
     }
 
     @Test
-    fun holdText() {
-        assertNull(DebugStatusFormat.hold(HoldStatus.NotConnected))
-        assertEquals("12.5s / 30s", DebugStatusFormat.hold(HoldStatus.Progress(12_500)))
-        assertEquals("완료", DebugStatusFormat.hold(HoldStatus.Completed))
+    fun zoneText() {
+        assertNull(DebugStatusFormat.zone(EffectState.OFF))
+        assertEquals("목표 안(컬러·모서리 가림) · 판단함 · 최근 윈도우 샘플 10개",
+            DebugStatusFormat.zone(EffectState(true, PostureZone.WITHIN, 3.0, samples = 10, status = ZoneStatus.JUDGED)))
+        assertEquals("판단 전 · 처음 윈도우 수집 중 · 최근 윈도우 샘플 4개",
+            DebugStatusFormat.zone(EffectState(true, null, null, samples = 4)))
     }
 }

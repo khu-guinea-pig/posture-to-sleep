@@ -123,7 +123,7 @@ class InterventionFlowScreen(
                 ))
             })
 
-            addView(title("1단계: 자세 (판정값 20 = 경계, 경고 15°·흑백 20°)"))
+            addView(title("자세 (각도 15° 기준: 넘으면 흑백, 이내면 모서리 가림 · 11-30 방식)"))
             addView(angleLabel)
             addView(angleBar)
             addView(sensorSwitch)
@@ -136,10 +136,6 @@ class InterventionFlowScreen(
             for (pair in DEV_CANDIDATES.chunked(2)) {
                 addView(row(*pair.map { (label, candidate) -> label to { chooseCandidate(label, candidate) } }.toTypedArray()))
             }
-            addView(button("A: 30초 유지 완료 신호") {
-                val started = presenter.onHoldCompleted(clock.mono, clock.wall)
-                note(if (started) "2단계 시작" else "무시됨(ACTIVE·1단계가 아니거나 목표 시각 없음)")
-            })
 
             addView(title("화면·제어"))
             addView(screenToggle)
@@ -222,7 +218,7 @@ class InterventionFlowScreen(
         // 단계 판정 지연(0.5초)은 가짜 시계가 아닌 실제 시간으로 잰다. 가짜 시계를 멈춰도 단계가 바뀌게 하려는 것.
         val now = SystemClock.elapsedRealtime()
         if (devSensor.running) {
-            // 실제 판정 흐름: PostureJudge(높은 베개·머리 방향 3D) → presenter.onDeviation
+            // 실제 판정 흐름: 원시 중력 → 10초 윈도우 영역 판정(효과), PostureJudge는 표시용
             val input = devSensor.input()
             val j = when {
                 input == null -> null
@@ -230,7 +226,7 @@ class InterventionFlowScreen(
                 else -> presenter.judge.judge(input) // 화면 꺼짐: 표시만, 효과에는 넣지 않음(기존과 같음)
             }
             angleLabel.text = when {
-                j != null -> "판정값: ${f(j.result.equivalentDegrees)} (센서: 좌우 ${f(j.result.rollDiffDegrees)}°, " +
+                j != null -> "각도(10초 평균): ${presenter.controller.state().angleDegrees?.let { f(it) } ?: "-"}° (센서: 좌우 ${f(j.result.rollDiffDegrees)}°, " +
                     "위아래 ${f(j.result.pitchDiffDegrees)}°)\n방식: ${j.method.label} · 목표: ${sourceLabel(j.source)}"
                 core.session == SessionState.PAUSED -> "판정값: - (일시정지: 판정 중단)"
                 !devSensor.hasTarget -> "판정값: - (센서: 목표를 아직 잡지 않음)"
@@ -238,8 +234,8 @@ class InterventionFlowScreen(
             }
         } else {
             val judge = angleBar.progress / 10.0
-            angleLabel.text = "판정값: ${f(judge)} (현재 자세 차이, 가짜)"
-            if (presenter.screenOn) presenter.onDeviation(judge, now)
+            angleLabel.text = "각도: ${f(judge)}° (현재 자세 차이, 가짜)"
+            if (presenter.screenOn) presenter.onAngle(judge, now)
         }
         val frame = presenter.frame(clock.mono)
         frame.guidance?.let {
@@ -247,8 +243,6 @@ class InterventionFlowScreen(
             guidanceBanner.visibility = View.VISIBLE
             note("안내 표시: $it")
         }
-        if (frame.restoredAfterScreenOn) note("화면 켜짐: 꺼지기 직전 상태로 첫 화면 복원 " +
-            "(단계 ${frame.effect.stage}, 채도 ${pct(frame.effect.saturation)}, 가림 ${pct(frame.effect.obscureProgress)})")
         render(settings, frame)
     }
 
@@ -271,7 +265,7 @@ class InterventionFlowScreen(
             appendLine("세션: ${core.session}${core.sessionId?.let { " ($it)" } ?: ""}" +
                 (core.retryAt?.let { "   재평가 가능: ${it.format(DT)} (A)" } ?: ""))
             appendLine("이번 세션 목표: ${presenter.sessionTarget?.format(DT) ?: "-"}")
-            appendLine("단계: ${e.stage}   자세 알림: ${levelLabel(e.level)}   가림: ${pct(e.obscureProgress)}")
+            appendLine("자세 영역: ${if (e.effectsOn) e.zone?.name ?: "판단 전" else "-"}   효과: ${when { e.grayscale -> "흑백"; e.cornerMask -> "모서리 가림"; else -> "없음" }}")
             appendLine("흑백 권한: ${if (renderer.grayscaleAvailable) "있음 (휴대폰 전체 흑백 적용)" else "없음 (Manifest 통합 전, 미리보기에만 표시)"}")
             val pj = presenter.judge
             appendLine("판정 목표: ${pj.source?.let { sourceLabel(it) } ?: "없음"}" +
@@ -400,15 +394,9 @@ class InterventionFlowScreen(
         text = label; isAllCaps = false; setOnClickListener { onClick() }
     }
     private fun f(v: Double) = String.format(Locale.US, "%.1f", v)
-    private fun pct(v: Double) = String.format(Locale.US, "%.0f%%", v * 100)
     private fun sourceLabel(source: TargetSource) = when (source) {
         TargetSource.CANDIDATE -> "후보(CANDIDATE)"
         TargetSource.DEV_SENSOR_CAPTURE -> "센서 저장 시험 목표(DEV_SENSOR_CAPTURE)"
-    }
-    private fun levelLabel(level: AlertLevel) = when (level) {
-        AlertLevel.NONE -> "없음"
-        AlertLevel.WARNING -> "경고(테두리)"
-        AlertLevel.GRAYSCALE -> "흑백"
     }
 
     private companion object {

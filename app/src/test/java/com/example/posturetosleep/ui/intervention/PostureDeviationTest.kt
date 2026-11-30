@@ -115,32 +115,4 @@ class PostureDeviationTest {
             assertEquals(c.x, right[0] * g.x + right[1] * g.y + right[2] * g.z, 1e-12)
         }
     }
-
-    // ---- 회색 막 ----
-
-    @Test fun grayWashFollowsSaturationCurve() {
-        assertEquals(0.0, GrayWash.alphaFor(1.0), 1e-12)
-        assertEquals(0.8, GrayWash.alphaFor(0.0), 1e-12)
-        assertEquals(0.4, GrayWash.alphaFor(0.5), 1e-12)
-        // 경계(판정값 20)에서 시작, 경계의 2배(40)에서 최대
-        assertEquals(0.0, GrayWash.alphaFor(SaturationCurve.saturationFor(20.0)), 1e-12)
-        assertEquals(0.8, GrayWash.alphaFor(SaturationCurve.saturationFor(40.0)), 1e-12)
-    }
-
-    @Test fun grayWashClampsAndRespectsMax() {
-        assertEquals(0.0, GrayWash.alphaFor(1.5), 1e-12)
-        assertEquals(0.6, GrayWash.alphaFor(-1.0, GrayWashConfig(maxAlpha = 0.6)), 1e-12)
-    }
-
-    @Test fun controllerUsesDeviation() {
-        val c = InterventionEffectController()
-        c.setTarget(GravityVector(0.0, 0.0, 1.0))
-        c.onSessionChanged(com.example.posturetosleep.core.SessionState.ACTIVE)
-        c.onDeviation(30.0, 0L)
-        assertEquals(1 - Math.sqrt(0.5), c.stateAt(0).saturation, 1e-9)
-        c.onDeviation(null, 0L) // null이면 직전 값 유지
-        assertEquals(1 - Math.sqrt(0.5), c.stateAt(0).saturation, 1e-9)
-        c.onDeviation(10.0, 0L)
-        assertEquals(1.0, c.stateAt(0).saturation, 1e-9)
-    }
 }

@@ -22,7 +22,10 @@ import com.example.posturetosleep.data.SupabaseExperimentApi
 import com.example.posturetosleep.ui.home.ParticipantNavigator
 import com.example.posturetosleep.ui.home.AppCoreParticipantInfo
 import com.example.posturetosleep.ui.home.ProfileScreen
+import com.example.posturetosleep.ui.intervention.DevPhoneEffectTest
 import com.example.posturetosleep.ui.intervention.SystemGrayscaleOutput
+import com.example.posturetosleep.ui.intervention.ZoneWindowStore
+import com.example.posturetosleep.ui.intervention.MaskSettingsStore
 import com.example.posturetosleep.ui.main.AppPhase
 import com.example.posturetosleep.ui.main.AppScreens
 import com.example.posturetosleep.ui.main.AppCoreTargetPosture
@@ -101,6 +104,7 @@ class MainActivity : Activity() {
     /** 구성 변경(화면 회전) 동안 넘기는 객체 묶음. View는 넣지 않는다(7단계). */
     private lateinit var retained: RetainedUiState
     private val allowDevRoutes: Boolean by lazy { ProfileScreen.isDebugBuild(this) }
+    private val maskStore by lazy { MaskSettingsStore(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -127,7 +131,10 @@ class MainActivity : Activity() {
         // 흑백을 켠 채 앱이 강제 종료됐을 때를 대비해 원래 색 보정 설정으로 되돌린다(새로 시작할 때만, 회전은 제외).
         // 우리가 켠 기록이 없거나 권한이 없으면 아무것도 하지 않는다.
         @Suppress("DEPRECATION")
-        if (lastNonConfigurationInstance == null) SystemGrayscaleOutput.shared(this).restore()
+        // 개발자 모드의 다른 앱 위 시험이 켜져 있으면 그 시험이 흑백을 관리한다(자동 종료 때 되돌림).
+        if (lastNonConfigurationInstance == null && !DevPhoneEffectTest.active) SystemGrayscaleOutput.shared(this).restore()
+        // [개발자 모드] 판단 윈도우 길이 조절값(디버그 빌드에서만 바꿀 수 있다. 없으면 기본 2초).
+        if (allowDevRoutes) ZoneWindowStore.load(this)
         screenFrame = FrameLayout(this)
         val rootFrame = FrameLayout(this).apply {
             addView(screenFrame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -137,7 +144,8 @@ class MainActivity : Activity() {
         val driver = retained.interventionDriver
             ?: InterventionDriver(appInterventionSource).also { retained.interventionDriver = it }
         intervention = InterventionHost(this, appInterventionSource, stores.candidates, store, filterTarget = rootFrame,
-            driver = driver, phoneWide = true, keepPhoneEffects = { isChangingConfigurations })
+            driver = driver, phoneWide = true, keepPhoneEffects = { isChangingConfigurations },
+            mask = { maskStore.load() }) // 개발자 모드에서 고른 가림 방식·값(없으면 기본값)
         rootFrame.addView(intervention.layer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         setContentView(rootFrame)
         screens = AppScreens(this, store, permissions, stores.candidates, retained, routes, legacy, allowDevRoutes,
@@ -145,9 +153,8 @@ class MainActivity : Activity() {
                 state = { appCore.state.value },
                 collecting = { DeviceInputs.diagnostics.value.running },
                 trigger = { DeviceInputs.triggerStatus.value },
-                hold = { appInterventionSource.hold() },
-                deviation = { appInterventionSource.lastEquivalentDegrees },
-                obscure = { retained.interventionDriver?.lastFrame?.effect?.obscureProgress }
+                effect = { retained.interventionDriver?.lastFrame?.effect },
+                mask = { maskStore.load().style.label }
             ))
 
         handleConfirmationIntent(intent) // 확인 알림을 눌러 열었으면(새로 열림)

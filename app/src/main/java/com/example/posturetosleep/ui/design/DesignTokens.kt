@@ -36,7 +36,7 @@ object DesignTokens {
         val NIGHT_SURFACE = Color.rgb(48, 56, 79)
         val ON_NIGHT = Color.WHITE
         val ON_NIGHT_SUB = Color.rgb(176, 186, 210)
-        /** 개입 진행 색(연보라 → 파랑). 1단계 채도 막대·30초 원, 2단계 가림 막대. */
+        /** 개입 진행 색(연보라 → 파랑). */
         val ACCENT = Color.rgb(140, 150, 245)
 
         // 상태

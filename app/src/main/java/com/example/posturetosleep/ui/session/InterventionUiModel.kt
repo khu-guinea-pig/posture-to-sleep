@@ -1,17 +1,13 @@
 package com.example.posturetosleep.ui.session
 
-import com.example.posturetosleep.core.InterventionStage
 import com.example.posturetosleep.core.SessionState
 import com.example.posturetosleep.ui.intervention.ConfirmationContent
 import com.example.posturetosleep.ui.intervention.EffectState
+import com.example.posturetosleep.ui.intervention.PostureZone
 import java.time.Duration
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.ceil
-
-/** 30초 유지 링 표시. [progress]가 null이면 진행을 그리지 않는다(연결 전). */
-data class HoldRing(val progress: Float?, val value: String, val label: String)
 
 /** 개입 화면에 보여 줄 것(5단계, 레퍼런스 9~11번). Android 의존 없음. */
 sealed interface InterventionView {
@@ -29,9 +25,10 @@ sealed interface InterventionView {
         val declineNote: String = UiText.DECLINE_NOTE
     ) : InterventionView
 
-    /** 화면 10·11과 일시정지. */
+    /** 개입 중(목표 밖·목표 안)과 일시정지. */
     data class Running(
-        val stage: InterventionStage,
+        /** 지금 자세 영역. 처음 윈도우(판단 전)·일시정지 중이면 null. */
+        val zone: PostureZone?,
         val paused: Boolean,
         val title: String,
         val subtitle: String,
@@ -39,10 +36,9 @@ sealed interface InterventionView {
         val targetMissing: Boolean,
         /** 실제로 화면에 건 채도(%). */
         val saturationPercent: Int,
-        val obscurePercent: Int,
         /** 목표 시각까지 남은 시간("00:27:36"). 세션 목표를 모르면 null. */
         val remaining: String?,
-        val ring: HoldRing,
+        /** 3D 자세 안내를 보여 줄지(목표 밖일 때만). */
         val showGuide: Boolean
     ) : InterventionView
 
@@ -55,7 +51,6 @@ object UiText {
     const val DECLINE = "나중에 할게요"
     const val DECLINE_NOTE = "10분 뒤 다시 물어볼게요"
     const val TEST_BANNER = "시험 흐름 · 기록·서버 저장 안 함"
-    const val HOLD_NOT_CONNECTED = "유지 판정 연결 전"
     const val TARGET_MISSING = "목표 자세 연결 전이라 안내와 효과를 걸지 않아요."
 }
 
@@ -67,7 +62,6 @@ data class InterventionUiInput(
     /** 실제로 건 채도(1.0 원래 색 ~ 0.0 흑백, `InterventionRenderer.targetSaturation`). */
     val appliedSaturation: Double,
     val sessionTarget: ZonedDateTime?,
-    val hold: HoldStatus,
     val hasTarget: Boolean,
     val now: ZonedDateTime,
     val confirmation: ConfirmationContent?,
@@ -92,31 +86,31 @@ object InterventionUiModel {
         return InterventionView.Confirm(
             question = c.question,
             notice = c.notice,
-            targetLine = i.windowTarget?.let { "목표 취침 ${it.format(HM)}까지 화면을 점진적으로 가려요." }
+            targetLine = i.windowTarget?.let { "목표 취침 ${it.format(HM)} · 자세에 따라 화면을 흑백으로 바꾸거나 모서리를 살짝 가려요." }
         )
     }
 
     private fun running(i: InterventionUiInput): InterventionView {
         val paused = i.session == SessionState.PAUSED
-        val stage = if (paused) InterventionStage.GUIDING else i.effect.stage
+        val zone = if (paused || !i.effect.effectsOn) null else i.effect.zone
         val (title, subtitle) = when {
-            paused -> "일시정지 중" to "판정과 화면 가림이 멈췄어요. 다시 시작하면 유지 시간과 가림이 처음부터 시작돼요."
-            !i.hasTarget -> "1단계 자세 유도" to UiText.TARGET_MISSING
-            stage == InterventionStage.OBSCURING -> "2단계 화면 가림" to "목표 시간까지 화면이 점진적으로 가려져요."
-            else -> "1단계 자세 유도" to "목표 자세를 30초 유지해 주세요."
+            paused -> "일시정지 중" to "자세 판정과 화면 효과가 멈췄어요. 다시 시작하면 지금 자세부터 다시 판단해요."
+            !i.hasTarget -> "목표 자세로 안내" to UiText.TARGET_MISSING
+            zone == PostureZone.WITHIN -> "목표 자세예요" to "이 자세를 유지해 주세요. 화면 모서리만 살짝 가려요."
+            zone == PostureZone.OUTSIDE -> "목표 자세로 바꿔 주세요" to "목표 자세가 되면 화면 색이 돌아와요."
+            else -> "자세를 확인하고 있어요" to "잠시 자세를 살펴본 뒤 화면 효과를 시작해요. 안내를 보며 목표 자세를 잡아 주세요."
         }
         return InterventionView.Running(
-            stage = stage,
+            zone = zone,
             paused = paused,
             title = title,
             subtitle = subtitle,
             targetMissing = !i.hasTarget,
             saturationPercent = if (paused) 100 else percent(i.appliedSaturation),
-            obscurePercent = if (paused) 0 else percent(i.effect.obscureProgress),
             remaining = i.sessionTarget?.let { remaining(i.now, it) },
-            ring = if (paused) HoldRing(0f, "--", "일시정지") else ring(i.hold),
-            // 1단계(유도)와 2단계(가림) 모두 자세 안내를 보여 준다(11-30 요청). 2단계에서도 자세 판정·흑백은 계속된다.
-            showGuide = !paused && i.hasTarget
+            // 11-30 결정: 3D 자세 안내는 목표 안이 아닐 때(목표 밖·처음 윈도우 판단 전). 목표 안에서는 카드 안내도 내린다.
+            // 다른 앱 위 3D 팝업은 흑백(목표 밖)일 때만 뜬다(InterventionHost.wantsAlertGuide).
+            showGuide = !paused && i.hasTarget && zone != PostureZone.WITHIN
         )
     }
 
@@ -124,21 +118,9 @@ object InterventionUiModel {
         val key = "${i.session}:${i.sessionId ?: "-"}"
         if (key == i.acknowledgedEnd) return InterventionView.None
         return if (i.session == SessionState.CANCELLED_TODAY) InterventionView.Ended(i.session,
-            "오늘 개입을 취소했어요", "오늘은 더 이상 자세 유도와 화면 가림을 하지 않아요. 내일 다시 시작해요.", key)
+            "오늘 개입을 취소했어요", "오늘은 더 이상 자세 안내와 화면 효과를 하지 않아요. 내일 다시 시작해요.", key)
         else InterventionView.Ended(i.session,
             "오늘 개입을 마쳤어요", "화면이 30분 동안 꺼져 있어 이번 개입을 끝냈어요.", key)
-    }
-
-    /** A가 준 유지 상태만 보여 준다. 연결 전이면 숫자를 만들지 않는다. */
-    fun ring(h: HoldStatus): HoldRing = when (h) {
-        HoldStatus.NotConnected -> HoldRing(null, "--", UiText.HOLD_NOT_CONNECTED)
-        HoldStatus.Completed -> HoldRing(1f, "완료", "30초 유지")
-        is HoldStatus.Progress -> {
-            val req = h.requiredMs.coerceAtLeast(1L)
-            val elapsed = h.elapsedMs.coerceIn(0L, req)
-            val left = ceil((req - elapsed) / 1000.0).toLong()
-            HoldRing(elapsed.toFloat() / req, String.format(Locale.US, "00:%02d", left), "30초 유지")
-        }
     }
 
     /** 목표 시각까지 남은 시간 "HH:mm:ss". 지났으면 "00:00:00". */

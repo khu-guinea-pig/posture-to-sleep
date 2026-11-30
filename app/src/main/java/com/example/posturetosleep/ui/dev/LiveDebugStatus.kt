@@ -4,9 +4,10 @@ import com.example.posturetosleep.core.AppState
 import com.example.posturetosleep.trigger.TriggerEvaluator
 import com.example.posturetosleep.trigger.TriggerStatus
 import com.example.posturetosleep.ui.home.DebugStatusSource
-import com.example.posturetosleep.ui.session.HoldStatus
+import com.example.posturetosleep.ui.intervention.EffectState
+import com.example.posturetosleep.ui.intervention.MaskSettings
+import com.example.posturetosleep.ui.intervention.PostureZone
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /**
  * [개발자 모드 전용] 지금 값. main 값은 읽기만 한다(`AppState`, 수집 서비스 진단 `DeviceInputs`).
@@ -17,11 +18,10 @@ class LiveDebugStatus(
     /** 수집 서비스가 돌고 있는지(`DeviceInputs.diagnostics.running`). */
     private val collecting: () -> Boolean,
     private val trigger: () -> TriggerStatus,
-    private val hold: () -> HoldStatus,
-    /** B 판정값(20 = 경계). 판정이 없으면 null. */
-    private val deviation: () -> Double?,
-    /** 가림 진행률(0~1). 개입 화면이 아니면 null. */
-    private val obscure: () -> Double?
+    /** 일반 개입의 마지막 효과 상태(자세 영역·각도). 개입 화면이 없으면 null. */
+    private val effect: () -> EffectState?,
+    /** 실제 개입에 쓰는 가림 방식 이름. */
+    private val mask: () -> String = { MaskSettings.REAL_INTERVENTION.style.label }
 ) : DebugStatusSource {
 
     override fun appState(): String = DebugStatusFormat.appState(state())
@@ -32,11 +32,11 @@ class LiveDebugStatus(
         trigger().medianLux?.takeIf { collecting() }?.let { String.format(Locale.US, "%.1f lux", it) }
 
     override fun postureAngleDiff(): String? =
-        deviation()?.let { String.format(Locale.US, "판정값 %.1f (경계 20)", it) }
+        effect()?.angleDegrees?.let { String.format(Locale.US, "%.1f° (이동평균, 15° 초과 밖 · 10° 이하 안)", it) }
 
-    override fun holdTimer30s(): String? = DebugStatusFormat.hold(hold())
+    override fun postureZone(): String? = effect()?.let { DebugStatusFormat.zone(it) }
 
-    override fun obscureProgress(): String? = obscure()?.let { "${(it.coerceIn(0.0, 1.0) * 100).roundToInt()}%" }
+    override fun maskStatus(): String = mask()
 }
 
 /** 개발자 모드 상태 문구(순수 로직, 단위 시험 대상). */
@@ -52,9 +52,14 @@ object DebugStatusFormat {
         return if (t.satisfied) "충족 ($seconds)" else "미충족 ($seconds) · ${t.blocked?.label ?: "누적 중"}"
     }
 
-    fun hold(h: HoldStatus): String? = when (h) {
-        HoldStatus.NotConnected -> null
-        HoldStatus.Completed -> "완료"
-        is HoldStatus.Progress -> String.format(Locale.US, "%.1fs / %ds", h.elapsedMs / 1000.0, h.requiredMs / 1000)
+    /** 효과가 꺼져 있으면 null(화면은 "값 없음"). */
+    fun zone(e: EffectState): String? {
+        if (!e.effectsOn) return null
+        val zone = when (e.zone) {
+            PostureZone.WITHIN -> "목표 안(컬러·모서리 가림)"
+            PostureZone.OUTSIDE -> "목표 밖(흑백·3D 안내)"
+            null -> "판단 전"
+        }
+        return "$zone · ${e.status.label} · 최근 윈도우 샘플 ${e.samples}개"
     }
 }
