@@ -4,6 +4,7 @@ import android.app.Application
 import com.example.posturetosleep.core.AppCoreProvider
 import com.example.posturetosleep.data.PhaseSync
 import com.example.posturetosleep.data.sync.SyncScheduler
+import com.example.posturetosleep.notification.AppForeground
 import com.example.posturetosleep.sensing.ServiceAlarms
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +23,7 @@ class PostureToSleepApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        AppForeground.register(this) // 확인 알림은 앱이 백그라운드일 때만 띄운다
         ServiceAlarms.observeChanges(this, scope)
         // 저장된 세션 상태를 화면이 열리기 전에 복구해 둔다.
         AppCoreProvider.get(this)
