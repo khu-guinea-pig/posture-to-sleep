@@ -20,14 +20,14 @@ data class InterventionFrame(
  * B의 개입 화면 조립. A의 상태를 입력으로 받아 화면 효과·안내를 만들고, B가 보낼 명령을 [dispatch]로 넘긴다.
  * Android에 의존하지 않는 순수 로직이며 시각은 호출자가 넣는다(지속 시간은 단조 증가 시계 ms).
  *
- * 입력 연결 지점(실연동 시 A가 제공해야 하는 것):
+ * 입력(일반 경로는 [com.example.posturetosleep.ui.session.AppCoreInterventionSource]가 채운다):
  * - 세션 상태·세션 ID: `AppState.session`, `AppState.sessionId` → [onSession]
- * - 이번 세션의 날짜가 붙은 목표 취침 시각: AppState에 없음 → [onSession]의 `sessionTarget`
- * - 현재 자세: `AppState.gravity` + 회전 벡터(규약 변경 필요)·화면 회전 → [onPosture]([PostureJudge]로 판정).
+ * - 이번 세션의 날짜가 붙은 목표 취침 시각: AppState에 없어 B가 수면 일정으로 정함 → [onSession]의 `sessionTarget`
+ * - 현재 자세: `AppState.gravity`·화면 회전(회전 벡터는 계약에 없음) → [onPosture]([PostureJudge]로 판정).
  *   판정값을 직접 넣는 기존 경로 [onDeviation]도 그대로 쓸 수 있다(슬라이더 시험).
- * - 목표 자세: 선택한 후보 → [setCandidateTarget]
- * - 30초 유지 완료 신호: AppState에 없음 → [onHoldCompleted]
- * - 화면 켜짐·꺼짐: AppState에 없음 → [onScreen]
+ * - 목표 자세: `AppState.selectedTarget` → [setSelectedTarget](개발자 시험은 [setCandidateTarget])
+ * - 30초 유지 완료 신호: B의 [com.example.posturetosleep.ui.session.HoldTracker] → [onHoldCompleted]
+ * - 화면 켜짐·꺼짐: `PowerManager.isInteractive` → [onScreen]
  */
 class InterventionPresenter(
     val controller: InterventionEffectController = InterventionEffectController(),

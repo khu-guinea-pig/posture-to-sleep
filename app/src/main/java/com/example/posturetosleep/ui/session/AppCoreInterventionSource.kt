@@ -42,6 +42,10 @@ class AppCoreInterventionSource(
     private val tracker: HoldTracker = HoldTracker()
 ) : InterventionSource {
     private var targetSessionId: String? = null
+
+    /** 마지막 판정값(개발자 모드 표시용). */
+    var lastEquivalentDegrees: Double? = null
+        private set
     private var target: ZonedDateTime? = null
 
     override fun state(): AppState = core.state.value
@@ -67,6 +71,7 @@ class AppCoreInterventionSource(
     override fun hold(): HoldStatus = tracker.status
 
     override fun onJudgement(equivalentDegrees: Double?, nowMono: Long) {
+        lastEquivalentDegrees = equivalentDegrees
         val st = state()
         tracker.update(st.session, st.sessionId, screenOn(), equivalentDegrees, nowMono)
     }

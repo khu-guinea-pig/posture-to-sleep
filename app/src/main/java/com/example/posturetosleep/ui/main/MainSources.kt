@@ -17,10 +17,6 @@ fun interface TargetPostureSource {
     fun selectedLabel(): String?
 }
 
-object NotConnectedTargetPosture : TargetPostureSource {
-    override fun selectedLabel(): String? = null
-}
-
 /**
  * main `AppState.selectedTarget`(A가 로컬에 저장·복원한 목표)을 홈 표시로 연결한다.
  * 후보 목록을 불러온 적이 있으면 목록과 같은 이름("자세 후보 A"), 아니면 선택 방식만 보여 준다. UUID는 보여 주지 않는다.

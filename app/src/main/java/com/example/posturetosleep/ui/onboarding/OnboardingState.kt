@@ -23,7 +23,7 @@ sealed interface RegistrationStatus {
 
 /**
  * 온보딩 진행 상태(동의·참여자 ID·등록). 취침·기상 시각은 기존 [BedtimeSettings]가 따로 갖는다.
- * 저장은 [OnboardingStore](지금은 메모리, 앱을 다시 켜면 초기화 — 알려진 한계).
+ * 저장은 [OnboardingStore](일반 경로는 [LocalOnboardingStore], 앱을 다시 켜도 유지).
  */
 data class OnboardingProgress(
     val consentAccepted: Boolean = false,

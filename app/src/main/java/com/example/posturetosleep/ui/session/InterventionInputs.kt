@@ -26,12 +26,12 @@ sealed interface HoldStatus {
 }
 
 /**
- * 개입 화면의 입력·출력 연결 지점(5단계). 실제 구현은 A가 `AppCore`로 만든다(B는 만들지 않는다).
+ * 개입 화면의 입력·출력 경계(5단계). 일반 경로는 [AppCoreInterventionSource](main `AppCore`), 개발자 시험은 가짜 A.
  *
- * - [state]: A의 `AppCore.state.value`. **null = 연결 전** → 화면·명령·기록을 만들지 않는다.
- * - [dispatch]: A의 `AppCore.dispatch`. B는 명령만 보내고 세션·이벤트를 직접 만들지 않는다.
- * - `AppState`에 없는 것(기존 presenter 주석과 같은 연결 지점): [sessionTarget](이번 세션의 날짜가 붙은 목표 취침 시각),
- *   [hold](30초 유지), [screenOn](화면 켜짐), [postureInput](회전 벡터를 포함한 자세 입력)
+ * - [state]: main `AppCore.state.value`. null이면 화면·명령·기록을 만들지 않는다.
+ * - [dispatch]: main `AppCore.dispatch`. B는 명령만 보내고 세션·이벤트를 직접 만들지 않는다.
+ * - `AppState`에 없는 것은 source가 B 쪽에서 채운다: [sessionTarget](이번 세션의 날짜가 붙은 목표 취침 시각),
+ *   [hold](30초 유지), [screenOn](화면 켜짐), [postureInput](자세 입력)
  */
 interface InterventionSource {
     /** 개발자 시험 흐름이면 true. 화면에 "시험 흐름 · 기록·서버 저장 안 함"을 표시한다. */
@@ -45,16 +45,6 @@ interface InterventionSource {
 
     /** 이번 틱의 판정값(20 = 경계, 판정이 없으면 null). 30초 유지를 직접 세는 source가 쓴다. */
     fun onJudgement(equivalentDegrees: Double?, nowMono: Long) = Unit
-}
-
-/** 일반 사용자 경로의 지금 구현: A 연결 전. 상태가 없으므로 개입 화면이 뜨지 않고 명령도 보내지 않는다. */
-object NotConnectedIntervention : InterventionSource {
-    override fun state(): AppState? = null
-    override fun dispatch(command: AppCommand) = Unit
-    override fun sessionTarget(): ZonedDateTime? = null
-    override fun hold(): HoldStatus = HoldStatus.NotConnected
-    override fun screenOn(): Boolean = true
-    override fun postureInput(): PostureInput? = null
 }
 
 /** 개입 화면이 쓰는 시각. [mono]는 단조 증가 시계(ms), [wall]은 KST 벽시계. 시험은 가짜 시계를 넣는다. */

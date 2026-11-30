@@ -17,7 +17,7 @@ class RetainedUiState {
     /**
      * 일반 사용자 개입 흐름의 driver(presenter·controller·judge). 같은 객체를 다시 쓰므로 회전 후에도 단계·가림 시작 시각·
      * 머리 방향이 이어지고, 복원 과정에서 명령(Accept·TargetPostureHeld·StageChanged·Pause·Resume)을 다시 보내지 않는다.
-     * 연결은 2차 이후 단계에서 한다.
+     * source([com.example.posturetosleep.ui.session.AppCoreInterventionSource])가 프로세스 단일 객체라 함께 넘겨도 누수가 없다.
      */
     var interventionDriver: InterventionDriver? = null
 

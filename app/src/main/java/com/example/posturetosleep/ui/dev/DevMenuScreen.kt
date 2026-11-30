@@ -14,7 +14,7 @@ import com.example.posturetosleep.ui.nav.RouteNavigator
 
 /**
  * 개발자 모드(6단계, 디버그 빌드 전용). 설정 탭 맨 아래 "개발자 모드" 한 줄로만 들어온다.
- * - 상태(연결 전)·권한(Manifest 기준)·빌드 정보
+ * - 상태(열 때의 main·B 값, 읽기 전용)·권한(Manifest 기준)·빌드 정보
  * - 새 시험(최종 UI 기반)과 보존된 이전 시험을 한곳에서 연다. 이전 화면은 삭제·수정하지 않는다.
  * - 모든 시험은 각자 가짜 A·시험 후보를 쓰며 실제 사용자 데이터·AppState·서버·이벤트 기록과 격리된다.
  */
@@ -40,7 +40,7 @@ class DevMenuScreen(
                 }
             }, DesignKit.cardParams(c))
 
-            addView(DesignKit.sectionTitle(c, "상태 (연결 전)"))
+            addView(DesignKit.sectionTitle(c, "상태 (열 때 값)"))
             addView(DesignKit.card(c).apply {
                 val rows = listOf(
                     "앱 상태" to status.appState(), "트리거 조건" to status.triggerConditions(),

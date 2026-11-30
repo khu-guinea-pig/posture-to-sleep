@@ -10,6 +10,7 @@ import com.example.posturetosleep.ui.dev.DevGuideScreen
 import com.example.posturetosleep.ui.dev.DevGuideState
 import com.example.posturetosleep.ui.dev.DevMenuScreen
 import com.example.posturetosleep.ui.home.DeveloperModeScreen
+import com.example.posturetosleep.ui.home.DebugStatusSource
 import com.example.posturetosleep.ui.home.NotConnectedDebugStatus
 import com.example.posturetosleep.ui.home.ParticipantNavigator
 import com.example.posturetosleep.ui.intervention.InterventionFlowScreen
@@ -37,7 +38,7 @@ data class ScreenDrafts(val bedtime: BedtimeSettings? = null, val candidateFocus
 /**
  * 메인 경로(탭 아래 하위 화면) → 화면(7단계 2차). 탭 첫 화면은 [MainShell]이 그린다.
  * - 경로만으로 화면을 다시 만든다. 후보는 경로의 ID로 저장소에서 다시 조회한다.
- * - 일반 후보 경로는 [candidates](연결 전이면 NotConnectedCandidates), 시험 후보 경로는 시험 저장소만 쓴다.
+ * - 일반 후보 경로는 [candidates](서버 설정이 없으면 NotConnectedCandidates), 시험 후보 경로는 시험 저장소만 쓴다.
  *   시험 저장소는 [retained]에 두어 회전 뒤에도 같은 시험 선택·같은 ID(시험 경로가 기록에 있는 동안만).
  * - 개발자 경로는 [allowDevRoutes](디버그 빌드)일 때만 만든다. 아니면 null → 호출자가 홈으로 대체.
  * - 이전 시험 3개(개입 흐름 진단·자세·효과 시험·이전 개발자 화면)는 경로만 복원하고 내부 값은 새로 시작한다.
@@ -53,7 +54,9 @@ class AppScreens(
     private val routes: RouteNavigator,
     /** 이전 개발자 화면([DeveloperModeScreen])이 쓰는 기존 연결 지점. 경로로 이어 준다. */
     private val legacy: ParticipantNavigator,
-    private val allowDevRoutes: Boolean
+    private val allowDevRoutes: Boolean,
+    /** [개발자 모드] 상태 값. */
+    private val debugStatus: DebugStatusSource = NotConnectedDebugStatus
 ) {
     private val c = context
 
@@ -71,7 +74,7 @@ class AppScreens(
             AppRoute.CandidateList -> candidateList(candidates, drafts)
             is AppRoute.CandidatePreview -> ScreenHandle(CandidatePreviewScreen(c, route.candidateId, candidates) { routes.back() }.root)
 
-            AppRoute.DevMode -> ScreenHandle(DevMenuScreen(c, routes).root)
+            AppRoute.DevMode -> ScreenHandle(DevMenuScreen(c, routes, debugStatus).root)
             // 7단계 3차: 새 시험 두 개는 보존 상태를 받는다(시험 경로가 기록에 있는 동안만, 빠지면 버림).
             AppRoute.DevInterventionTest -> ScreenHandle(DevInterventionScreen(c, store,
                 retained.devState(route) { DevInterventionState(DevInterventionState.startTime(store.load())) }) { routes.back() }.root)
@@ -81,7 +84,7 @@ class AppScreens(
                 ScreenHandle(CandidatePreviewScreen(c, route.candidateId, devCandidates()) { routes.back() }.root)
             AppRoute.DevFlowTest -> ScreenHandle(InterventionFlowScreen(c, store) { routes.back() }.root)
             AppRoute.DevPostureTest -> ScreenHandle(PostureTestScreen(c, header = "뒤로 가기로 개발자 모드에 돌아갑니다.").root)
-            AppRoute.DevLegacyMode -> ScreenHandle(DeveloperModeScreen(c, NotConnectedDebugStatus, legacy).root)
+            AppRoute.DevLegacyMode -> ScreenHandle(DeveloperModeScreen(c, debugStatus, legacy).root)
             else -> null
         }
     }

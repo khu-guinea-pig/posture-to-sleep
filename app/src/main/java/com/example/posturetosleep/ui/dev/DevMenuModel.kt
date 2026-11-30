@@ -34,10 +34,10 @@ object DevMenuModel {
     const val BANNER = "개발자 모드 · 디버그 빌드 전용 · 시험 흐름 · 기록·서버 저장 안 함"
     const val NOT_DECLARED = "연결 전"
     /** 권한 구역 안내(짧은 상태 문구 대신 한 번만). */
-    const val PERMISSION_NOTE = "권한 연결 전 항목은 Manifest 통합 후 사용할 수 있어요. 지금은 각 시험 화면 안 미리보기로만 보여 줘요."
+    const val PERMISSION_NOTE = "Manifest에 선언되지 않은 권한(다른 앱 위 표시·흑백 설정)은 팀 합의 후 쓸 수 있어요. 지금은 각 시험 화면 안 미리보기로만 보여 줘요."
     const val NEEDED = "허용 필요"
     const val GRANTED = "허용됨"
-    const val NOT_CONNECTED = "연결 전"
+    const val NOT_CONNECTED = "값 없음"
 
     /** 설정 탭에 개발자 모드 한 줄을 보일지. 디버그 빌드(debuggable)에서만. */
     fun visible(isDebuggable: Boolean): Boolean = isDebuggable

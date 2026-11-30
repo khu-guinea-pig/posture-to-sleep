@@ -6,7 +6,7 @@ import com.example.posturetosleep.ui.intervention.FakeCandidateSource
 
 /** 후보 조회 결과. 화면은 이 상태만 보고 그린다(4단계). */
 sealed interface CandidateLoad {
-    /** A·C 연결 전. 가짜 후보를 만들지 않는다. */
+    /** 서버 설정이 없는 빌드. 가짜 후보를 만들지 않는다. */
     data object NotConnected : CandidateLoad
     /** 분석이 끝나지 않았다(INTERVENING 전). [phase]가 null이면 단계 확인 전. */
     data class NotReady(val phase: ExperimentPhase?) : CandidateLoad
@@ -43,7 +43,7 @@ interface CandidateRepository {
     suspend fun select(candidateId: String): SelectResult
 }
 
-/** 지금 일반 사용자 경로에서 쓰는 구현: 항상 연결 전. */
+/** 서버 설정(Supabase 주소·키)이 없는 빌드의 구현: 항상 연결 전. */
 object NotConnectedCandidates : CandidateRepository {
     override suspend fun load(): CandidateLoad = CandidateLoad.NotConnected
     override suspend fun select(candidateId: String): SelectResult = SelectResult.NotConnected

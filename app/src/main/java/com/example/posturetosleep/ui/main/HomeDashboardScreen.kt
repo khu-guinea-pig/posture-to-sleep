@@ -62,7 +62,7 @@ class HomeDashboardScreen(
 
         content.addView(targetCard(summary), DesignKit.cardParams(c))
 
-        // 실험 진행 현황: 단계만(연결 전), 진행 일수는 준비 중
+        // 실험 진행 현황: 단계(main AppState·단계 캐시), 진행 일수는 준비 중
         content.addView(DesignKit.card(c).apply {
             addView(DesignKit.text(c, "실험 진행 현황", DesignTokens.Type.BODY, bold = true))
             val phase = info.experimentPhase()
@@ -71,9 +71,9 @@ class HomeDashboardScreen(
             addView(DesignKit.text(c, "진행 일수 준비 중", DesignTokens.Type.CAPTION, Palette.FAINT))
         }, DesignKit.cardParams(c))
 
-        // 목표 자세 · 목표 시간 내 취침(연결 전)
+        // 목표 자세(main selectedTarget) · 목표 시간 내 취침(집계 기준 미정)
         content.addView(DesignKit.card(c).apply {
-            // 누르면 후보 목록(4단계). 표시 값은 연결 전 그대로(시험 후보 선택은 여기에 반영하지 않는다).
+            // 누르면 후보 목록(4단계). 시험 후보 선택은 여기에 반영하지 않는다.
             addView(DesignKit.listRow(c, "목표 자세", target.selectedLabel() ?: "선택 전 · 후보 준비 중",
                 leading = LineIconDrawable.view(c, LineIconDrawable.Icon.BED)) { onOpenCandidates() })
             addView(DesignKit.divider(c))

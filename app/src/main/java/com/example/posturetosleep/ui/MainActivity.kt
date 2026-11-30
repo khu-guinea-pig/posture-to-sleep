@@ -13,6 +13,8 @@ import android.window.OnBackInvokedDispatcher
 import com.example.posturetosleep.core.AppCore
 import com.example.posturetosleep.core.AppCoreProvider
 import com.example.posturetosleep.data.SupabaseConfig
+import com.example.posturetosleep.sensing.DeviceInputs
+import com.example.posturetosleep.ui.dev.LiveDebugStatus
 import com.example.posturetosleep.data.SupabaseExperimentApi
 import com.example.posturetosleep.ui.home.ParticipantNavigator
 import com.example.posturetosleep.ui.home.AppCoreParticipantInfo
@@ -130,7 +132,15 @@ class MainActivity : Activity() {
             driver = driver)
         rootFrame.addView(intervention.layer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         setContentView(rootFrame)
-        screens = AppScreens(this, store, permissions, stores.candidates, retained, routes, legacy, allowDevRoutes)
+        screens = AppScreens(this, store, permissions, stores.candidates, retained, routes, legacy, allowDevRoutes,
+            debugStatus = LiveDebugStatus(
+                state = { appCore.state.value },
+                collecting = { DeviceInputs.diagnostics.value.running },
+                trigger = { DeviceInputs.triggerStatus.value },
+                hold = { appInterventionSource.hold() },
+                deviation = { appInterventionSource.lastEquivalentDegrees },
+                obscure = { retained.interventionDriver?.lastFrame?.effect?.obscureProgress }
+            ))
 
         val saved = runCatching { savedInstanceState?.let { readSaved(it) } }.getOrNull()
         if (saved == null) {

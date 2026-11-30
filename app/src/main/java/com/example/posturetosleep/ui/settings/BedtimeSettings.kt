@@ -91,28 +91,11 @@ data class BedtimeSettings(
 }
 
 /**
- * 설정 저장 경계. [연결 지점] 합의된 로컬 설정 저장 경로(A의 Room 또는 설정 저장소)가 생기면
- * 그 구현으로 바꾼다. 공통 시각은 등록 시 `ExperimentApi.registerParticipant`로 서버에도 보낸다(A/B 흐름).
- * 요일별 값은 로컬 전용이며 서버 저장은 A/C와 합의 전까지 하지 않는다.
+ * 설정 저장 경계. 일반 경로는 [LocalSettingsBedtimeStore](main `LocalSettings`의 공통 시각 한 쌍).
+ * 공통 시각은 등록 시 `ExperimentApi.registerParticipant`로 서버에도 보낸다. 요일별 값은 main 계약에 없어 저장하지 않는다.
  */
 interface BedtimeSettingsStore {
     fun load(): BedtimeSettings
     fun save(settings: BedtimeSettings)
 }
 
-/**
- * 가짜 저장소(시연용). 앱 프로세스가 살아 있는 동안만 유지된다.
- * 앱 재실행 후 복원은 실제 저장 경로가 연결되어야 확인할 수 있다.
- */
-class InMemoryBedtimeSettingsStore(initial: BedtimeSettings = BedtimeSettings()) : BedtimeSettingsStore {
-    private var current = initial
-    override fun load(): BedtimeSettings = current
-    override fun save(settings: BedtimeSettings) {
-        current = settings
-    }
-
-    companion object {
-        /** 시연 화면 간에 공유하는 하나의 가짜 저장소. */
-        val shared = InMemoryBedtimeSettingsStore()
-    }
-}

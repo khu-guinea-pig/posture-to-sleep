@@ -1,37 +1,20 @@
 package com.example.posturetosleep.ui.onboarding
 
-import android.content.Context
-import com.example.posturetosleep.ui.home.ParticipantInfoSource
-import com.example.posturetosleep.ui.intervention.SystemGrayscaleOutput
 import com.example.posturetosleep.ui.settings.BedtimeSettings
-import com.example.posturetosleep.core.ExperimentPhase
 
 /*
- * 온보딩의 연결 지점. A(로컬 저장·권한·지오펜스)와 A·C(서버 등록)가 실제 구현을 넣는다.
- * 지금 있는 구현은 모두 "연결 전"이며, 성공한 척하는 가짜 응답이나 가짜 데이터를 만들지 않는다.
+ * 온보딩의 경계. 일반 경로 구현: 저장 [LocalOnboardingStore], 등록 [SupabaseRegistrar](서버 설정이 없으면
+ * [NotConnectedRegistrar]), 권한 [AndroidPermissions]. 성공한 척하는 가짜 응답이나 가짜 데이터를 만들지 않는다.
  */
 
-/** 동의·참여자 ID·등록 상태 저장. [연결 지점] A의 로컬 저장으로 바꾼다. */
+/** 동의·참여자 ID·등록 상태 저장. 일반 경로는 [LocalOnboardingStore](참여자 ID는 main `LocalSettings`). */
 interface OnboardingStore {
     fun load(): OnboardingProgress
     fun save(progress: OnboardingProgress)
 }
 
-/** 메모리 저장(기존 [com.example.posturetosleep.ui.settings.InMemoryBedtimeSettingsStore]와 같은 방식). 앱을 다시 켜면 초기화된다(알려진 한계). */
-class InMemoryOnboardingStore : OnboardingStore {
-    private var current = OnboardingProgress()
-    override fun load(): OnboardingProgress = current
-    override fun save(progress: OnboardingProgress) {
-        current = progress
-    }
-
-    companion object {
-        val shared = InMemoryOnboardingStore()
-    }
-}
-
 /**
- * 참여자 등록. [연결 지점] A·C: `ExperimentApi.registerParticipant(id, 취침, 기상)` 성공 후 `startMeasurement(id)`를 부르고
+ * 참여자 등록: `ExperimentApi.registerParticipant(id, 취침, 기상)` 성공 후 `startMeasurement(id)`를 부르고
  * 결과를 돌려준다. 중복 ID(409/23505)는 [RegistrationStatus.DuplicateId].
  * `ExperimentApi`는 suspend 함수라, 구현하는 쪽이 코루틴에서 부르고 [onResult]를 메인 스레드에서 부른다.
  */
@@ -39,7 +22,7 @@ fun interface ParticipantRegistrar {
     fun register(participantId: String, settings: BedtimeSettings, onResult: (RegistrationStatus) -> Unit)
 }
 
-/** 등록 경로 연결 전. 서버에 보내지 않고 [RegistrationStatus.NotConnected]만 돌려준다. */
+/** 서버 설정(Supabase 주소·키)이 없는 빌드. 서버에 보내지 않고 [RegistrationStatus.NotConnected]만 돌려준다. */
 object NotConnectedRegistrar : ParticipantRegistrar {
     override fun register(participantId: String, settings: BedtimeSettings, onResult: (RegistrationStatus) -> Unit) =
         onResult(RegistrationStatus.NotConnected)
@@ -80,30 +63,3 @@ interface PermissionStatusSource {
     fun setOnChanged(listener: (() -> Unit)?) = Unit
 }
 
-/**
- * A 연결 전의 권한 상태. 흑백만 실제로 확인한다(B의 출력 경로이며 권한 확인만 하고 설정은 바꾸지 않는다).
- */
-class NotConnectedPermissions(context: Context) : PermissionStatusSource {
-    private val grayscale = SystemGrayscaleOutput(context)
-    override fun status(item: PermissionItem): PermissionState = when (item) {
-        PermissionItem.LOCATION, PermissionItem.HOME_LOCATION,
-        PermissionItem.NOTIFICATIONS, PermissionItem.OVERLAY -> PermissionState.NOT_CONNECTED
-        PermissionItem.GRAYSCALE -> if (grayscale.isAvailable()) PermissionState.GRANTED else PermissionState.RESEARCHER_GRANT
-        PermissionItem.MOTION -> PermissionState.NOT_REQUIRED
-    }
-}
-
-/**
- * 참여자 화면(내 프로필)에 보여 줄 정보. 참여자 ID 옆에 등록 상태를 붙인다(예: "P001 · 서버 등록 연결 전").
- * 실험 단계·달성 기록은 A·C 연결 전이라 null(화면에는 "상태 확인 전"·"집계 준비 중").
- */
-class OnboardingParticipantInfo(private val store: OnboardingStore) : ParticipantInfoSource {
-    override fun participantId(): String? {
-        val p = store.load()
-        val id = p.participantId ?: return null
-        return "$id · ${OnboardingFlow.registrationLabel(p.registration)}"
-    }
-
-    override fun experimentPhase(): ExperimentPhase? = null
-    override fun achievementSummary(): String? = null
-}

@@ -40,15 +40,16 @@ import java.time.ZonedDateTime
  * 개입 한 틱의 순수 로직(Android 의존 없음, 단위 시험 대상).
  * A 상태([InterventionSource.state]) → 목표 연결 → 기존 [InterventionPresenter] → [InterventionView].
  *
- * - state()가 null(연결 전)이면 아무것도 하지 않는다: 화면 None, 명령·기록 없음.
+ * - state()가 null이면 아무것도 하지 않는다: 화면 None, 명령·기록 없음.
  * - ACTIVE·sessionId는 source가 발행한 값만 쓴다. 버튼은 명령 하나만 보내고 상태를 직접 바꾸지 않는다.
- * - 30초 유지는 source의 [HoldStatus.Completed]만 보고 presenter에 넘긴다(TargetPostureHeld → StageChanged, 기존 순서).
+ * - 목표는 main `AppState.selectedTarget`(개발자 시험만 후보 조회 결과). 30초 유지는 source의 [HoldStatus.Completed]를 보고
+ *   presenter에 넘긴다(TargetPostureHeld → StageChanged, 세션당 한 번).
  */
 class InterventionDriver(private val source: InterventionSource) {
     /** 기존 presenter를 그대로 쓴다. 명령은 연결된 source로만 보낸다. */
     val presenter = InterventionPresenter(dispatch = { command -> if (source.state() != null) source.dispatch(command) })
 
-    /** 후보 조회 결과(일반 경로는 NotConnectedCandidates → 목표 없음). */
+    /** 후보 조회 결과. 목표로 쓰는 것은 selectedTarget을 주지 않는 개발자 시험 source뿐이다. */
     var candidates: CandidateLoad? = null
     /** [개발자 시험] 센서로 저장한 시험 목표를 쓰는 중이면 true(후보로 덮어쓰지 않는다). */
     var manualTarget = false
@@ -170,11 +171,11 @@ class InAppGrayscalePreview(private val target: View) : GrayscaleOutput {
 
 /**
  * 개입 화면 층(5단계). 앱 화면 위에 겹쳐 놓는 [layer]에 확인 시트·개입 화면·테두리/가림 미리보기를 담는다.
- * - 일반 사용자 경로: [NotConnectedIntervention]이면 아무것도 띄우지 않는다.
+ * - 일반 사용자 경로: [AppCoreInterventionSource](main `AppCore`). 세션이 IDLE이면 아무것도 띄우지 않는다.
  * - 개발자 시험: 같은 부품을 시험 source로 쓴다([com.example.posturetosleep.ui.session.dev.DevInterventionScreen]).
  * - 3D 안내는 [PostureGuideView] 하나. 판정([Judgement.current]/[Judgement.target])과 같은 좌표를 [GuideInput]으로 넘긴다.
  * - 흑백은 [filterTarget]에 앱 안 미리보기로 건다. 테두리·가림은 [InterventionOverlayView](앱 안).
- * [알려진 한계] 화면 회전 때 Activity와 함께 상태가 사라진다(7단계에서 Activity 밖으로 분리).
+ * 화면 회전: driver를 [com.example.posturetosleep.ui.main.RetainedUiState]로 넘겨 같은 객체를 다시 쓴다.
  */
 class InterventionHost(
     private val context: Context,
@@ -236,7 +237,7 @@ class InterventionHost(
         val v = driver.step(clock.mono(), clock.wall(), SystemClock.elapsedRealtime(), settings, extraDeviation?.invoke())
         val st = driver.lastState
         if (st == null) {
-            // 연결 전: 아무것도 띄우지 않고 후보도 조회하지 않는다.
+            // 상태 없음: 아무것도 띄우지 않고 후보도 조회하지 않는다.
             hideAll()
             return
         }
