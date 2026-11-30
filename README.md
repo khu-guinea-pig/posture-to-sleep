@@ -8,7 +8,7 @@
 
 1. **트리거**: 다음 조건을 모두 만족하면 알림으로 개입 시작 여부를 묻는다.
    - 로컬 지오펜스로 집 안임을 확인 (기본 반경 100m)
-   - 최근 10초 조도 중앙값 < 3 lux
+   - 최근 10초 조도 중앙값 < 10 lux
    - 앱 내장 모델이 침대 안으로 판정한 상태에서 스마트폰 사용 5분
    - 목표 취침 시각 30분 전부터 기상 시각까지
 2. **넛지 1 · 목표 자세 유도**: 현재 자세와 목표 자세의 각도 차이에 따라 화면 채도를 조절한다. 목표 자세 도달 각도는 실험하며 결정한다.
@@ -54,6 +54,10 @@
 | `app/src/main/java/com/example/posturetosleep/ui` | B | 앱 실행 진입점 |
 
 Android SDK와 JDK 21을 설치한 뒤 `./gradlew :app:assembleDebug`로 빌드한다. 현재 화면에는 준비 메시지만 표시하며 센서 수집, 화면 개입, 로컬 저장, Supabase 연결은 아직 구현하지 않았다.
+
+## Supabase 연결 주입
+
+서버 주소와 publishable key는 코드에 넣지 않고 빌드 때 `BuildConfig.SUPABASE_URL`·`SUPABASE_PUBLISHABLE_KEY`로 주입한다. 사용자 수준 `~/.gradle/gradle.properties`(또는 `GRADLE_USER_HOME`의 같은 파일)에 `SUPABASE_URL=https://<project-ref>.supabase.co`, `SUPABASE_PUBLISHABLE_KEY=<publishable key>`를 적거나 같은 이름의 환경 변수로 준다. 값이 없으면 빈 문자열이 되어 서버 호출을 건너뛴다. secret/service_role 키는 어디에도 두지 않는다.
 
 ## Supabase 스키마 관리
 

@@ -12,7 +12,8 @@ sealed interface CandidateLoad {
     data class NotReady(val phase: ExperimentPhase?) : CandidateLoad
     /**
      * 후보 조회 성공. [candidates]가 비어 있으면 "후보 0개 → 개입하지 않음"(US-08)이다.
-     * [selectedCandidateId]는 서버 저장에 성공해 확정된 선택(A의 `AppState.selectedCandidateId`)이다.
+     * [selectedCandidateId]는 이 UI 목록에서 현재 후보를 표시하기 위한 값이다.
+     * 실제 A 상태의 확정 목표는 main 계약의 `AppState.selectedTarget`이 정본이다.
      */
     data class Loaded(val candidates: List<PostureCandidate>, val selectedCandidateId: String?) : CandidateLoad
     /** 조회 실패(네트워크 등). 다시 시도할 수 있다. */
@@ -31,8 +32,9 @@ sealed interface SelectResult {
  *
  * [연결 지점] 실제 구현은 A·C 연결 때 만든다(B는 만들지 않는다):
  * - [load]: 단계 확인 → `ExperimentApi.getCandidates(participantId)`(오프라인이면 A의 후보 캐시) +
- *   `AppState.selectedCandidateId`
- * - [select]: `ExperimentApi.selectCandidate(participantId, id)` 성공 → `AppCore.dispatch(AppCommand.CandidateSelected(id))`
+ *   main 계약의 `AppState.selectedTarget`을 UI 목록 상태로 변환
+ * - [select]: 실제 API/AppCore 연결 시 후보의 대표 중력과 명시 선택 여부를 포함한
+ *   `AppCommand.CandidateSelected`로 연결한다. 이 단계에서는 연결하지 않는다.
  *   → [SelectResult.Saved]. 실패하면 선택을 바꾸지 않는다.
  */
 interface CandidateRepository {

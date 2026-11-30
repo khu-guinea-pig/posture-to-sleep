@@ -1,5 +1,31 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Supabase REST 호출 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- 센서 수집을 백그라운드에서 유지하는 포그라운드 서비스 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Android 13 이상에서 포그라운드 서비스 알림을 보여 주기 위해 필요하다 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 화면이 꺼진 동안에도 1초 간격 수집이 끊기지 않게 CPU를 깨워 둔다 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- 집 위치 반경 100m 지오펜스. 앱이 꺼진 동안의 진입·이탈을 받으려면 백그라운드 위치가 필요하다 -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- 재부팅하면 지오펜스가 지워지므로 부팅이 끝난 뒤 다시 등록한다 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- 수집 서비스를 취침 30분 전·기상 시각에 정확히 켜고 끄는 알람. 정확한 알람이 울릴 때는 백그라운드에서도
+         포그라운드 서비스를 시작할 수 있다. Android 12·12L은 사용자가 허용하는 SCHEDULE_EXACT_ALARM,
+         13 이상은 자동 허용되는 USE_EXACT_ALARM을 쓴다. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+
     <application
+        android:name=".PostureToSleepApp"
         android:label="@string/app_name"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
@@ -10,5 +36,37 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".location.GeofenceReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".location.GeofenceRestoreReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".sensing.ServiceAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".sensing.CollectionService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="취침 전 자세 연구 실험의 센서 수집" />
+        </service>
     </application>
 </manifest>

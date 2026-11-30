@@ -10,12 +10,17 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import com.example.posturetosleep.core.AppCommand
+import com.example.posturetosleep.core.AppCore
+import com.example.posturetosleep.core.AppCoreProvider
 import com.example.posturetosleep.ui.candidate.NotConnectedCandidates
 import com.example.posturetosleep.ui.home.ParticipantNavigator
+import com.example.posturetosleep.ui.home.AppCoreParticipantInfo
 import com.example.posturetosleep.ui.home.ProfileScreen
 import com.example.posturetosleep.ui.intervention.SystemGrayscaleOutput
 import com.example.posturetosleep.ui.main.AppPhase
 import com.example.posturetosleep.ui.main.AppScreens
+import com.example.posturetosleep.ui.main.AppCoreTargetPosture
 import com.example.posturetosleep.ui.main.MainShell
 import com.example.posturetosleep.ui.main.NotConnectedTargetPosture
 import com.example.posturetosleep.ui.main.RetainedUiState
@@ -27,7 +32,7 @@ import com.example.posturetosleep.ui.nav.AppNavigator
 import com.example.posturetosleep.ui.nav.AppRoute
 import com.example.posturetosleep.ui.nav.RouteNavigator
 import com.example.posturetosleep.ui.onboarding.InMemoryOnboardingStore
-import com.example.posturetosleep.ui.onboarding.NotConnectedPermissions
+import com.example.posturetosleep.ui.onboarding.AndroidPermissionStatusSource
 import com.example.posturetosleep.ui.onboarding.NotConnectedRegistrar
 import com.example.posturetosleep.ui.onboarding.OnboardingFlow
 import com.example.posturetosleep.ui.onboarding.OnboardingHost
@@ -35,8 +40,14 @@ import com.example.posturetosleep.ui.onboarding.OnboardingParticipantInfo
 import com.example.posturetosleep.ui.onboarding.RegistrationStatus
 import com.example.posturetosleep.ui.session.InterventionDriver
 import com.example.posturetosleep.ui.session.InterventionHost
+import com.example.posturetosleep.ui.session.InterventionSource
 import com.example.posturetosleep.ui.session.NotConnectedIntervention
 import com.example.posturetosleep.ui.settings.InMemoryBedtimeSettingsStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * B 시험 진입점.
@@ -53,6 +64,9 @@ import com.example.posturetosleep.ui.settings.InMemoryBedtimeSettingsStore
  * [연결 지점] 설정·동의·ID 저장은 지금 메모리라 앱을 다시 실행하면 비어 있다(알려진 한계, A의 로컬 저장과 연결 예정).
  */
 class MainActivity : Activity() {
+    private lateinit var appCore: AppCore
+    private lateinit var appScope: CoroutineScope
+    private lateinit var appInterventionSource: InterventionSource
     private val store = InMemoryBedtimeSettingsStore.shared
     private val onboardingStore = InMemoryOnboardingStore.shared
     /** 온보딩 중이면 그 틀. 뒤로 가기를 먼저 넘긴다. */
@@ -83,6 +97,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        appCore = AppCoreProvider.get(this)
+        appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        appInterventionSource = ActivityInterventionSource(appCore, appScope)
         @Suppress("DEPRECATION") // 일반 Activity의 구성 변경 객체 전달(AndroidX 없이). 프로세스 종료 시에는 null.
         retained = lastNonConfigurationInstance as? RetainedUiState ?: RetainedUiState()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -100,12 +117,12 @@ class MainActivity : Activity() {
         }
         // [연결 지점] A의 AppCore·C의 후보 연결 전: 개입 화면·명령·기록을 만들지 않는다.
         // 7단계 3차: 일반 개입 driver는 회전 동안 같은 객체를 다시 쓴다(명령 재발행 없음). 프로세스 종료 시에는 새로 만든다.
-        val driver = retained.interventionDriver ?: InterventionDriver(NotConnectedIntervention).also { retained.interventionDriver = it }
-        intervention = InterventionHost(this, NotConnectedIntervention, NotConnectedCandidates, store, filterTarget = rootFrame,
+        val driver = InterventionDriver(appInterventionSource)
+        intervention = InterventionHost(this, appInterventionSource, NotConnectedCandidates, store, filterTarget = rootFrame,
             driver = driver)
         rootFrame.addView(intervention.layer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         setContentView(rootFrame)
-        screens = AppScreens(this, store, NotConnectedPermissions(this), NotConnectedCandidates, retained, routes, legacy, allowDevRoutes)
+        screens = AppScreens(this, store, AndroidPermissionStatusSource(this), NotConnectedCandidates, retained, routes, legacy, allowDevRoutes)
 
         val saved = runCatching { savedInstanceState?.let { readSaved(it) } }.getOrNull()
         if (saved == null) {
@@ -148,6 +165,7 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             backCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
         }
+        if (::appScope.isInitialized) appScope.cancel()
         super.onDestroy()
     }
 
@@ -185,7 +203,7 @@ class MainActivity : Activity() {
     private fun startOnboarding(saved: SavedUiState?) {
         phase = AppPhase.ONBOARDING
         currentHandle = null
-        val host = OnboardingHost(this, store, onboardingStore, NotConnectedRegistrar, NotConnectedPermissions(this),
+        val host = OnboardingHost(this, store, onboardingStore, NotConnectedRegistrar, AndroidPermissionStatusSource(this),
             restoreRoutes = saved?.let { StateCodec.sanitizeOnboarding(it.onboardingRoutes) },
             pendingIdDraft = saved?.participantIdDraft,
             pendingBedtimeDraft = saved?.bedtimeDraft?.let { StateCodec.decodeBedtime(it) }
@@ -205,7 +223,7 @@ class MainActivity : Activity() {
     private fun enterMain(saved: SavedUiState?) {
         phase = AppPhase.MAIN
         onboarding = null
-        shell = MainShell(this, store, OnboardingParticipantInfo(onboardingStore), NotConnectedTargetPosture, main, routes)
+        shell = MainShell(this, store, AppCoreParticipantInfo(onboardingStore, appCore), AppCoreTargetPosture(appCore), main, routes)
         main.listener = { renderMain() }
         if (saved == null) {
             main.resetTo(AppRoute.Home)
@@ -277,5 +295,25 @@ class MainActivity : Activity() {
     private companion object {
         /** 첫 화면에서 두 번째 뒤로 가기를 받아 주는 시간. */
         const val EXIT_WINDOW_MS = 2_000L
+    }
+
+    private class ActivityInterventionSource(
+        private val core: AppCore,
+        private val scope: CoroutineScope
+    ) : InterventionSource {
+        override fun state() = core.state.value
+
+        override fun dispatch(command: AppCommand) {
+            scope.launch { core.dispatch(command) }
+        }
+
+        override fun sessionTarget() = null
+
+        override fun hold() = com.example.posturetosleep.ui.session.HoldStatus.NotConnected
+
+        /** 실제 화면 상태 연결 전의 기존 placeholder이며, 화면이 켜졌다는 측정값이 아니다. */
+        override fun screenOn() = true
+
+        override fun postureInput() = null
     }
 }

@@ -62,7 +62,7 @@ class DevInterventionCore(val clock: DevClock, private val log: (String) -> Unit
     override fun state() = AppState(
         phase = if (phaseIntervening) ExperimentPhase.INTERVENING else ExperimentPhase.MEASURING,
         home = HomeState.HOME, bed = BedState.IN_BED, gravity = null,
-        triggerSatisfied = triggerOk, session = session, sessionId = sessionId, selectedCandidateId = null
+        triggerSatisfied = triggerOk, session = session, sessionId = sessionId, selectedTarget = null
     )
     override fun sessionTarget(): ZonedDateTime? = target
     override fun screenOn(): Boolean = screenOn

@@ -1,5 +1,6 @@
 package com.example.posturetosleep.ui.main
 
+import com.example.posturetosleep.core.AppCore
 import com.example.posturetosleep.ui.settings.BedtimeSettings
 import com.example.posturetosleep.ui.settings.SleepWindows
 import java.time.ZonedDateTime
@@ -7,7 +8,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * 홈의 "목표 자세" 줄에 보여 줄 값. [연결 지점] 4단계에서 후보 선택(`PostureCandidate`, C 데이터·A 상태)과 연결한다.
+ * 홈의 "목표 자세" 줄에 보여 줄 값. [연결 지점] main 계약의 `AppState.selectedTarget`
+ * (`TargetPosture`)와 후보 선택(`PostureCandidate`, C 데이터)을 연결한다.
  * 연결 전에는 null을 돌려주고 화면은 "선택 전 · 후보 준비 중"으로 보여 준다. 가짜 후보를 만들지 않는다.
  */
 fun interface TargetPostureSource {
@@ -17,6 +19,11 @@ fun interface TargetPostureSource {
 
 object NotConnectedTargetPosture : TargetPostureSource {
     override fun selectedLabel(): String? = null
+}
+
+/** A가 확정해 로컬에 복원한 목표 자세를 홈 표시로 연결한다. */
+class AppCoreTargetPosture(private val core: AppCore) : TargetPostureSource {
+    override fun selectedLabel(): String? = core.state.value.selectedTarget?.candidateId
 }
 
 /**

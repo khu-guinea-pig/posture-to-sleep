@@ -1,10 +1,14 @@
 package com.example.posturetosleep.ui.onboarding
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import com.example.posturetosleep.ui.home.ParticipantInfoSource
 import com.example.posturetosleep.ui.intervention.SystemGrayscaleOutput
 import com.example.posturetosleep.ui.settings.BedtimeSettings
 import com.example.posturetosleep.core.ExperimentPhase
+import com.example.posturetosleep.sensing.SensorHub
 
 /*
  * 온보딩의 연결 지점. A(로컬 저장·권한·지오펜스)와 A·C(서버 등록)가 실제 구현을 넣는다.
@@ -84,6 +88,32 @@ class NotConnectedPermissions(context: Context) : PermissionStatusSource {
         PermissionItem.GRAYSCALE -> if (grayscale.isAvailable()) PermissionState.GRANTED else PermissionState.RESEARCHER_GRANT
         PermissionItem.MOTION -> PermissionState.NOT_REQUIRED
     }
+}
+
+/** Manifest와 기기 capability만 읽어 권한 화면에 현재 상태를 보여 주는 adapter. */
+class AndroidPermissionStatusSource(context: Context) : PermissionStatusSource {
+    private val appContext = context.applicationContext
+    private val sensorHub = SensorHub(appContext)
+    private val grayscale = SystemGrayscaleOutput(appContext)
+
+    override fun status(item: PermissionItem): PermissionState = when (item) {
+        PermissionItem.LOCATION, PermissionItem.HOME_LOCATION -> locationState()
+        PermissionItem.NOTIFICATIONS -> notificationState()
+        PermissionItem.OVERLAY -> PermissionState.NOT_CONNECTED
+        PermissionItem.GRAYSCALE -> if (grayscale.isAvailable()) PermissionState.GRANTED else PermissionState.RESEARCHER_GRANT
+        PermissionItem.MOTION -> if (sensorHub.gravitySensorAvailable) PermissionState.GRANTED else PermissionState.NEEDED
+    }
+
+    private fun locationState(): PermissionState {
+        val fine = appContext.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val background = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            appContext.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
+        return if (fine && background) PermissionState.GRANTED else PermissionState.NEEDED
+    }
+
+    private fun notificationState(): PermissionState = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        appContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    ) PermissionState.GRANTED else PermissionState.NEEDED
 }
 
 /**

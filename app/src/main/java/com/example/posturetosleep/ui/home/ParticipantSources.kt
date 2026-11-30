@@ -1,6 +1,8 @@
 package com.example.posturetosleep.ui.home
 
+import com.example.posturetosleep.core.AppCore
 import com.example.posturetosleep.core.ExperimentPhase
+import com.example.posturetosleep.ui.onboarding.OnboardingStore
 
 /**
  * 참여자 화면이 읽는 값. 아직 연결이 없으면 null을 돌려주고 화면은 빈 상태 문구를 보여 준다.
@@ -21,6 +23,22 @@ interface ParticipantInfoSource {
 object NotConnectedParticipantInfo : ParticipantInfoSource {
     override fun participantId(): String? = null
     override fun experimentPhase(): ExperimentPhase? = null
+    override fun achievementSummary(): String? = null
+}
+
+/** 온보딩 로컬 ID는 기존 저장소에서 읽고, 실험 단계만 AppCore 정본에서 읽는다. */
+class AppCoreParticipantInfo(
+    private val store: OnboardingStore,
+    private val core: AppCore
+) : ParticipantInfoSource {
+    override fun participantId(): String? {
+        val p = store.load()
+        val id = p.participantId ?: return null
+        return "$id · ${com.example.posturetosleep.ui.onboarding.OnboardingFlow.registrationLabel(p.registration)}"
+    }
+
+    override fun experimentPhase(): ExperimentPhase? = core.state.value.phase
+
     override fun achievementSummary(): String? = null
 }
 
