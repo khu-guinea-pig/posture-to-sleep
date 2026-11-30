@@ -21,9 +21,19 @@ object NotConnectedTargetPosture : TargetPostureSource {
     override fun selectedLabel(): String? = null
 }
 
-/** A가 확정해 로컬에 복원한 목표 자세를 홈 표시로 연결한다. */
-class AppCoreTargetPosture(private val core: AppCore) : TargetPostureSource {
-    override fun selectedLabel(): String? = core.state.value.selectedTarget?.candidateId
+/**
+ * main `AppState.selectedTarget`(A가 로컬에 저장·복원한 목표)을 홈 표시로 연결한다.
+ * 후보 목록을 불러온 적이 있으면 목록과 같은 이름("자세 후보 A"), 아니면 선택 방식만 보여 준다. UUID는 보여 주지 않는다.
+ */
+class AppCoreTargetPosture(
+    private val core: AppCore,
+    private val labelOf: (String) -> String? = { null }
+) : TargetPostureSource {
+    override fun selectedLabel(): String? {
+        val target = core.state.value.selectedTarget ?: return null
+        val name = labelOf(target.candidateId) ?: "목표 자세"
+        return if (target.isExplicit) "$name · 직접 선택" else "$name · 자동 선택"
+    }
 }
 
 /**

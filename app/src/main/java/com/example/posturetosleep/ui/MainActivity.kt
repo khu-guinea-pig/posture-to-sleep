@@ -14,7 +14,6 @@ import com.example.posturetosleep.core.AppCore
 import com.example.posturetosleep.core.AppCoreProvider
 import com.example.posturetosleep.data.SupabaseConfig
 import com.example.posturetosleep.data.SupabaseExperimentApi
-import com.example.posturetosleep.ui.candidate.NotConnectedCandidates
 import com.example.posturetosleep.ui.home.ParticipantNavigator
 import com.example.posturetosleep.ui.home.AppCoreParticipantInfo
 import com.example.posturetosleep.ui.home.ProfileScreen
@@ -69,6 +68,7 @@ class MainActivity : Activity() {
     private lateinit var onboardingStore: OnboardingStore
     private lateinit var permissions: AndroidPermissions
     private lateinit var registrar: ParticipantRegistrar
+    private lateinit var stores: UiStores.Stores
     /** 온보딩 중이면 그 틀. 뒤로 가기를 먼저 넘긴다. */
     private var onboarding: OnboardingHost? = null
     private var phase = AppPhase.ONBOARDING
@@ -100,6 +100,7 @@ class MainActivity : Activity() {
         appCore = AppCoreProvider.get(this)
         appInterventionSource = AppCoreInterventionSource.get(this)
         UiStores.get(this).let {
+            stores = it
             store = it.bedtime
             onboardingStore = it.onboarding
             permissions = AndroidPermissions(this, it.settings, it.settingsStore, it.prefs)
@@ -125,11 +126,11 @@ class MainActivity : Activity() {
         // source가 Activity를 잡지 않는 프로세스 단일 객체라 driver와 함께 넘겨도 누수가 없다.
         val driver = retained.interventionDriver
             ?: InterventionDriver(appInterventionSource).also { retained.interventionDriver = it }
-        intervention = InterventionHost(this, appInterventionSource, NotConnectedCandidates, store, filterTarget = rootFrame,
+        intervention = InterventionHost(this, appInterventionSource, stores.candidates, store, filterTarget = rootFrame,
             driver = driver)
         rootFrame.addView(intervention.layer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         setContentView(rootFrame)
-        screens = AppScreens(this, store, permissions, NotConnectedCandidates, retained, routes, legacy, allowDevRoutes)
+        screens = AppScreens(this, store, permissions, stores.candidates, retained, routes, legacy, allowDevRoutes)
 
         val saved = runCatching { savedInstanceState?.let { readSaved(it) } }.getOrNull()
         if (saved == null) {
@@ -241,7 +242,7 @@ class MainActivity : Activity() {
     private fun enterMain(saved: SavedUiState?) {
         phase = AppPhase.MAIN
         onboarding = null
-        shell = MainShell(this, store, AppCoreParticipantInfo(onboardingStore, appCore), AppCoreTargetPosture(appCore), main, routes)
+        shell = MainShell(this, store, AppCoreParticipantInfo(onboardingStore, appCore, stores.cachedPhase), AppCoreTargetPosture(appCore, stores::candidateLabel), main, routes)
         main.listener = { renderMain() }
         if (saved == null) {
             main.resetTo(AppRoute.Home)

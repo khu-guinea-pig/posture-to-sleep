@@ -30,12 +30,11 @@ sealed interface SelectResult {
 /**
  * 자세 후보 조회·선택 연결 지점(B 화면 ↔ A·C).
  *
- * [연결 지점] 실제 구현은 A·C 연결 때 만든다(B는 만들지 않는다):
- * - [load]: 단계 확인 → `ExperimentApi.getCandidates(participantId)`(오프라인이면 A의 후보 캐시) +
- *   main 계약의 `AppState.selectedTarget`을 UI 목록 상태로 변환
- * - [select]: 실제 API/AppCore 연결 시 후보의 대표 중력과 명시 선택 여부를 포함한
- *   `AppCommand.CandidateSelected`로 연결한다. 이 단계에서는 연결하지 않는다.
- *   → [SelectResult.Saved]. 실패하면 선택을 바꾸지 않는다.
+ * 일반 경로 구현은 [ExperimentCandidateRepository](서버 설정이 없으면 [NotConnectedCandidates]):
+ * - [load]: 서버 단계 확인 → `ExperimentApi.getCandidates` + main `AppState.selectedTarget`을 목록 상태로 변환.
+ *   main에는 후보 캐시가 없어 오프라인이면 목록은 실패로 보이지만, 개입 목표는 저장된 `selectedTarget`으로 유지된다.
+ * - [select]: `selectCandidate` 성공 → `AppCommand.CandidateSelected(isExplicit = true)` → [SelectResult.Saved].
+ *   실패하면 선택을 바꾸지 않는다.
  */
 interface CandidateRepository {
     /** 개발자 시험 후보면 true. 화면에 "시험 후보 · 서버 저장 안 함"을 표시한다. */

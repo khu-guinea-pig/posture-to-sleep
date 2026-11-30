@@ -29,7 +29,9 @@ object NotConnectedParticipantInfo : ParticipantInfoSource {
 /** 온보딩 로컬 ID는 기존 저장소에서 읽고, 실험 단계만 AppCore 정본에서 읽는다. */
 class AppCoreParticipantInfo(
     private val store: OnboardingStore,
-    private val core: AppCore
+    private val core: AppCore,
+    /** 수집 서비스가 꺼져 있으면 `AppState.phase`가 비므로 main 단계 캐시로 보조한다. */
+    private val cachedPhase: () -> ExperimentPhase? = { null }
 ) : ParticipantInfoSource {
     override fun participantId(): String? {
         val p = store.load()
@@ -37,7 +39,7 @@ class AppCoreParticipantInfo(
         return "$id · ${com.example.posturetosleep.ui.onboarding.OnboardingFlow.registrationLabel(p.registration)}"
     }
 
-    override fun experimentPhase(): ExperimentPhase? = core.state.value.phase
+    override fun experimentPhase(): ExperimentPhase? = core.state.value.phase ?: cachedPhase()
 
     override fun achievementSummary(): String? = null
 }

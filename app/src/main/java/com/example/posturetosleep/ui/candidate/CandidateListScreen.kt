@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 
 /**
  * 자세 후보 목록(레퍼런스 7번, 4단계).
- * - 일반 경로: 홈 "목표 자세" → [NotConnectedCandidates] → "후보 연결 전"(가짜 후보 없음).
+ * - 일반 경로: 홈 "목표 자세" → [ExperimentCandidateRepository](서버 설정이 없으면 [NotConnectedCandidates] → "후보 연결 전", 가짜 후보 없음).
  * - 개발자 시험 경로(디버그 빌드, 설정 → 개발자 → 후보 화면 시험): [DevTestCandidates], 상단에 "시험 후보 · 서버 저장 안 함".
  * - 카드를 누르면 "보고 있는 후보"로 표시만 바뀐다(선택 확정 아님). 확정은 미리보기의 "이 자세로 설정하기"가
  *   [CandidateRepository.select]에 성공했을 때뿐이다. 확정된(또는 자동 선택) 후보에는 "현재 목표" 배지를 단다.
