@@ -12,6 +12,8 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import com.example.posturetosleep.core.AppCore
 import com.example.posturetosleep.core.AppCoreProvider
+import com.example.posturetosleep.data.SupabaseConfig
+import com.example.posturetosleep.data.SupabaseExperimentApi
 import com.example.posturetosleep.ui.candidate.NotConnectedCandidates
 import com.example.posturetosleep.ui.home.ParticipantNavigator
 import com.example.posturetosleep.ui.home.AppCoreParticipantInfo
@@ -29,7 +31,7 @@ import com.example.posturetosleep.ui.main.StateCodec
 import com.example.posturetosleep.ui.nav.AppNavigator
 import com.example.posturetosleep.ui.nav.AppRoute
 import com.example.posturetosleep.ui.nav.RouteNavigator
-import com.example.posturetosleep.ui.onboarding.AndroidPermissionStatusSource
+import com.example.posturetosleep.ui.onboarding.AndroidPermissions
 import com.example.posturetosleep.ui.onboarding.NotConnectedRegistrar
 import com.example.posturetosleep.ui.onboarding.OnboardingFlow
 import com.example.posturetosleep.ui.onboarding.OnboardingHost
@@ -38,13 +40,16 @@ import com.example.posturetosleep.ui.session.InterventionDriver
 import com.example.posturetosleep.ui.session.InterventionHost
 import com.example.posturetosleep.ui.main.UiStores
 import com.example.posturetosleep.ui.onboarding.OnboardingStore
+import com.example.posturetosleep.ui.onboarding.ParticipantRegistrar
+import com.example.posturetosleep.ui.onboarding.SupabaseRegistrar
 import com.example.posturetosleep.ui.session.AppCoreInterventionSource
 import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
 
 /**
  * B 시험 진입점.
  * - 시작하면 온보딩 틀([OnboardingHost])을 띄운다: 스플래시 → (마쳤으면 홈) 동의 → ID → 수면 일정 → 권한 → 등록.
- *   [연결 지점] 등록은 A·C 연결 전이라 [NotConnectedRegistrar](기기 안에서만 완료, "서버 등록 연결 전" 표시).
+ *   등록은 서버 설정(`BuildConfig`의 Supabase 주소·키)이 있으면 [SupabaseRegistrar], 없으면 [NotConnectedRegistrar]
+ *   (기기 안에서만 완료, "서버 등록 연결 전" 표시).
  * - 온보딩을 마치면 메인 화면: 경로 기록 하나([main], [AppNavigator])로 탭(홈·기록·설정, [MainShell])과 하위 화면
  *   ([AppScreens])을 함께 쌓는다. 화면은 **경로**로 열고, 맨 위 경로가 바뀔 때마다 화면을 새로 만든다.
  * - 뒤로 가기: 개입 층 → 온보딩 → 메인 경로(하위 화면 → 탭, 기록·설정 탭 → 홈) → 홈에서 2초 안에 한 번 더 누르면 종료.
@@ -62,6 +67,8 @@ class MainActivity : Activity() {
     private lateinit var appInterventionSource: AppCoreInterventionSource
     private lateinit var store: BedtimeSettingsStore
     private lateinit var onboardingStore: OnboardingStore
+    private lateinit var permissions: AndroidPermissions
+    private lateinit var registrar: ParticipantRegistrar
     /** 온보딩 중이면 그 틀. 뒤로 가기를 먼저 넘긴다. */
     private var onboarding: OnboardingHost? = null
     private var phase = AppPhase.ONBOARDING
@@ -95,6 +102,9 @@ class MainActivity : Activity() {
         UiStores.get(this).let {
             store = it.bedtime
             onboardingStore = it.onboarding
+            permissions = AndroidPermissions(this, it.settings, it.settingsStore, it.prefs)
+            val server = SupabaseConfig.fromBuildConfig()
+            registrar = if (server.isConfigured) SupabaseRegistrar(SupabaseExperimentApi(server), it.prefs) else NotConnectedRegistrar
         }
         @Suppress("DEPRECATION") // 일반 Activity의 구성 변경 객체 전달(AndroidX 없이). 프로세스 종료 시에는 null.
         retained = lastNonConfigurationInstance as? RetainedUiState ?: RetainedUiState()
@@ -119,7 +129,7 @@ class MainActivity : Activity() {
             driver = driver)
         rootFrame.addView(intervention.layer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         setContentView(rootFrame)
-        screens = AppScreens(this, store, AndroidPermissionStatusSource(this), NotConnectedCandidates, retained, routes, legacy, allowDevRoutes)
+        screens = AppScreens(this, store, permissions, NotConnectedCandidates, retained, routes, legacy, allowDevRoutes)
 
         val saved = runCatching { savedInstanceState?.let { readSaved(it) } }.getOrNull()
         if (saved == null) {
@@ -158,7 +168,19 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onRetainNonConfigurationInstance(): Any = retained
 
+    override fun onResume() {
+        super.onResume()
+        // 앱 설정 화면 등에서 돌아오면 권한 상태를 다시 그린다.
+        if (::permissions.isInitialized) permissions.notifyChanged()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        this.permissions.notifyChanged()
+    }
+
     override fun onDestroy() {
+        if (::permissions.isInitialized) permissions.release()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             backCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
         }
@@ -199,7 +221,7 @@ class MainActivity : Activity() {
     private fun startOnboarding(saved: SavedUiState?) {
         phase = AppPhase.ONBOARDING
         currentHandle = null
-        val host = OnboardingHost(this, store, onboardingStore, NotConnectedRegistrar, AndroidPermissionStatusSource(this),
+        val host = OnboardingHost(this, store, onboardingStore, registrar, permissions,
             restoreRoutes = saved?.let { StateCodec.sanitizeOnboarding(it.onboardingRoutes) },
             pendingIdDraft = saved?.participantIdDraft,
             pendingBedtimeDraft = saved?.bedtimeDraft?.let { StateCodec.decodeBedtime(it) }

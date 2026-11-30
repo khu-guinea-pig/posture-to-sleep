@@ -12,8 +12,9 @@ import com.example.posturetosleep.ui.design.DesignTokens.Palette
 /**
  * 5. 권한 설정(레퍼런스 5번, 진행 4 / 5).
  * - 항목은 문서·역할 기준([PermissionItem]). "사용량 접근"은 넣지 않는다(11-29 결정).
- * - 상태·요청은 [source](A가 연결). 연결 전이면 "연결 전"으로 보여 주고 설정 버튼을 숨긴다.
+ * - 상태·요청은 [source]. "허용 필요"인 항목만 설정 버튼을 보인다. 시스템 창 결과가 오면 다시 그린다.
  * - 권한이 없어도 계속하기를 막지 않는다(위치 권한이 없으면 개입을 시작하지 않을 뿐, US-02).
+ *   단 집 위치는 등록 전에 저장해야 한다(data-contract 3.1·7.2-1). 확인은 [OnboardingHost]가 한다.
  * - [errorMessage]: 등록 실패(네트워크 등) 안내. 다시 누르면 다시 시도한다.
  */
 class PermissionsScreen(
@@ -35,8 +36,8 @@ class PermissionsScreen(
             addView(DesignKit.topBar(c, onBack, step))
             addView(DesignKit.screenTitle(c, "권한 설정", "연구 참여와 개입 기능을 위해 아래 권한이 필요해요."))
             addView(DesignKit.card(c).apply { addView(list) }, DesignKit.cardParams(c))
-            addView(DesignKit.infoNote(c, "지금은 권한 연결 전이라 나중에 설정할 수 있어요. 위치 권한이 없거나 집 안 여부를 " +
-                "확인할 수 없으면 개입을 시작하지 않아요."))
+            addView(DesignKit.infoNote(c, "집 위치는 등록 전에 꼭 저장해 주세요. 다른 권한은 나중에 설정에서 바꿀 수 있어요. " +
+                "위치 권한이 없거나 집 안 여부를 확인할 수 없으면 개입을 시작하지 않아요."))
             errorMessage?.let {
                 addView(DesignKit.text(c, it, DesignTokens.Type.LABEL, Palette.DANGER, bold = true).apply {
                     setPadding(0, DesignTokens.dp(c, 12f), 0, 0)
@@ -46,6 +47,7 @@ class PermissionsScreen(
             addView(DesignKit.primaryButton(c, buttonLabel) { onContinue() }, DesignKit.buttonParams(c, DesignTokens.Space.SECTION))
         }
         root = DesignKit.scrollPage(c, page)
+        source.setOnChanged { render() }
         render()
     }
 

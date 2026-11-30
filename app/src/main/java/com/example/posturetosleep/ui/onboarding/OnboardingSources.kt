@@ -1,14 +1,10 @@
 package com.example.posturetosleep.ui.onboarding
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
 import com.example.posturetosleep.ui.home.ParticipantInfoSource
 import com.example.posturetosleep.ui.intervention.SystemGrayscaleOutput
 import com.example.posturetosleep.ui.settings.BedtimeSettings
 import com.example.posturetosleep.core.ExperimentPhase
-import com.example.posturetosleep.sensing.SensorHub
 
 /*
  * 온보딩의 연결 지점. A(로컬 저장·권한·지오펜스)와 A·C(서버 등록)가 실제 구현을 넣는다.
@@ -66,15 +62,22 @@ enum class PermissionState(val label: String) {
     NOT_CONNECTED("연결 전"),
     /** 일반 앱이 받을 수 없어 연구자가 PC(adb)로 한 번 부여해야 함. */
     RESEARCHER_GRANT("연구자/PC 부여 필요"),
+    /** 앱 Manifest에 권한 선언이 없어 지금 빌드로는 쓸 수 없음(공용 Manifest 변경은 팀 합의 항목). */
+    NOT_DECLARED("미지원(합의 필요)"),
+    /** 기기에 필요한 센서가 없음. 설정으로 해결할 수 없다. */
+    UNAVAILABLE("기기 미지원"),
     /** 별도 Android 권한이 필요 없음. */
     NOT_REQUIRED("권한 불필요")
 }
 
-/** 권한 상태와 요청. [연결 지점] A가 Manifest 권한·런타임 요청·지오펜스 등록과 함께 구현한다. */
+/** 권한 상태와 요청. 일반 경로 구현은 [AndroidPermissions](main Manifest에 선언된 권한만 요청한다). */
 interface PermissionStatusSource {
     fun status(item: PermissionItem): PermissionState
     /** 설정 버튼. 요청할 수 있으면 true. 연결 전이면 아무것도 하지 않고 false. */
     fun request(item: PermissionItem): Boolean = false
+
+    /** 요청 결과가 나중에 오면(시스템 권한 창, 위치 측정) [listener]를 불러 화면을 다시 그리게 한다. */
+    fun setOnChanged(listener: (() -> Unit)?) = Unit
 }
 
 /**
@@ -88,32 +91,6 @@ class NotConnectedPermissions(context: Context) : PermissionStatusSource {
         PermissionItem.GRAYSCALE -> if (grayscale.isAvailable()) PermissionState.GRANTED else PermissionState.RESEARCHER_GRANT
         PermissionItem.MOTION -> PermissionState.NOT_REQUIRED
     }
-}
-
-/** Manifest와 기기 capability만 읽어 권한 화면에 현재 상태를 보여 주는 adapter. */
-class AndroidPermissionStatusSource(context: Context) : PermissionStatusSource {
-    private val appContext = context.applicationContext
-    private val sensorHub = SensorHub(appContext)
-    private val grayscale = SystemGrayscaleOutput(appContext)
-
-    override fun status(item: PermissionItem): PermissionState = when (item) {
-        PermissionItem.LOCATION, PermissionItem.HOME_LOCATION -> locationState()
-        PermissionItem.NOTIFICATIONS -> notificationState()
-        PermissionItem.OVERLAY -> PermissionState.NOT_CONNECTED
-        PermissionItem.GRAYSCALE -> if (grayscale.isAvailable()) PermissionState.GRANTED else PermissionState.RESEARCHER_GRANT
-        PermissionItem.MOTION -> if (sensorHub.gravitySensorAvailable) PermissionState.GRANTED else PermissionState.NEEDED
-    }
-
-    private fun locationState(): PermissionState {
-        val fine = appContext.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val background = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
-            appContext.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
-        return if (fine && background) PermissionState.GRANTED else PermissionState.NEEDED
-    }
-
-    private fun notificationState(): PermissionState = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-        appContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-    ) PermissionState.GRANTED else PermissionState.NEEDED
 }
 
 /**

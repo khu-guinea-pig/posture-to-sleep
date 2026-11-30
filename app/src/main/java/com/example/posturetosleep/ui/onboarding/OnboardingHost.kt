@@ -15,7 +15,7 @@ import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
  * - 스플래시 뒤: 이미 온보딩을 마쳤으면 바로 [onComplete], 아니면 아직 끝내지 않은 첫 화면부터.
  * - 권한 화면의 계속하기 → [registrar]로 등록 시도. 결과:
  *   연결 전([RegistrationStatus.NotConnected]) 또는 성공 → 완료, 중복 ID → ID 화면으로(빨간 안내), 실패 → 권한 화면에 안내.
- * - 저장은 기존 메모리 저장소(앱을 다시 켜면 초기화 — 알려진 한계).
+ * - 저장은 [OnboardingStore]·[BedtimeSettingsStore](main 설정 저장소와 B 화면 전용 저장, 앱을 다시 켜도 유지).
  * - 7단계(화면 회전): [saveRoutes]·[idDraft]·[bedtimeDraft]를 Activity가 Bundle에 담고, 다시 만들 때 [restoreRoutes]와
  *   입력 중 값을 넘긴다. 입력 중 값은 그 화면을 처음 다시 그릴 때 한 번만 쓴다. 저장소 값은 바꾸지 않는다.
  */
@@ -109,6 +109,12 @@ class OnboardingHost(
         if (registering) return
         val p = store.load()
         val id = p.participantId ?: run { navigator.push(AppRoute.ParticipantId); return }
+        // data-contract 3.1·7.2-1: 필수 시각과 로컬 집 위치를 설정한 뒤 등록한다.
+        if (permissions.status(PermissionItem.HOME_LOCATION) != PermissionState.GRANTED) {
+            registrationError = "집 위치를 먼저 저장해 주세요(집 위치 설정 › 설정)."
+            show(navigator.current)
+            return
+        }
         registering = true
         registrar.register(id, bedtimeStore.load()) { result ->
             registering = false
