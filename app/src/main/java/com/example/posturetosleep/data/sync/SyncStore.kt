@@ -14,13 +14,12 @@ interface SyncStore {
     suspend fun pendingSamples(limit: Int): List<SensorSampleEntity>
     suspend fun markSamples(ids: List<String>, status: SyncStatus)
     suspend fun addSampleAttempts(ids: List<String>)
-    suspend fun countSamples(participantId: String, status: SyncStatus, phase: CollectionPhase): Int
-    suspend fun countSamples(status: SyncStatus): Int
+    /** 한 참여자의 [phase] 샘플 중 [beforeUtc] 이전에 기록된 [status] 상태의 수. 측정 완료 판정에 쓴다. */
+    suspend fun countSamplesBefore(participantId: String, status: SyncStatus, phase: CollectionPhase, beforeUtc: String): Int
 
     suspend fun pendingEvents(limit: Int): List<EventEntity>
     suspend fun markEvents(ids: List<String>, status: SyncStatus)
     suspend fun addEventAttempts(ids: List<String>)
-    suspend fun countEvents(status: SyncStatus): Int
     suspend fun countEventsOfType(participantId: String, type: EventType): Int
     suspend fun eventsOfTypeSince(type: EventType, sinceUtc: String): List<EventEntity>
     suspend fun addEvent(event: EventEntity)
@@ -33,14 +32,16 @@ class RoomSyncStore(
     override suspend fun pendingSamples(limit: Int) = samples.batchByStatus(SyncStatus.PENDING, limit)
     override suspend fun markSamples(ids: List<String>, status: SyncStatus) = samples.updateStatus(ids, status)
     override suspend fun addSampleAttempts(ids: List<String>) = samples.incrementAttempts(ids)
-    override suspend fun countSamples(participantId: String, status: SyncStatus, phase: CollectionPhase) =
-        samples.countFor(participantId, status, phase)
-    override suspend fun countSamples(status: SyncStatus) = samples.countByStatus(status)
+    override suspend fun countSamplesBefore(
+        participantId: String,
+        status: SyncStatus,
+        phase: CollectionPhase,
+        beforeUtc: String
+    ) = samples.countBefore(participantId, status, phase, beforeUtc)
 
     override suspend fun pendingEvents(limit: Int) = events.batchByStatus(SyncStatus.PENDING, limit)
     override suspend fun markEvents(ids: List<String>, status: SyncStatus) = events.updateStatus(ids, status)
     override suspend fun addEventAttempts(ids: List<String>) = events.incrementAttempts(ids)
-    override suspend fun countEvents(status: SyncStatus) = events.count(status)
     override suspend fun countEventsOfType(participantId: String, type: EventType) =
         events.countOfType(participantId, type)
     override suspend fun eventsOfTypeSince(type: EventType, sinceUtc: String) = events.ofTypeSince(type, sinceUtc)

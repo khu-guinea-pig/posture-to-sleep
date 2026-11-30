@@ -80,10 +80,15 @@ class FakeStore : SyncStore {
     override suspend fun addSampleAttempts(ids: List<String>) =
         ids.forEach { samples[it] = samples.getValue(it).let { s -> s.copy(syncAttempts = s.syncAttempts + 1) } }
 
-    override suspend fun countSamples(participantId: String, status: SyncStatus, phase: CollectionPhase) =
-        samples.values.count { it.participantId == participantId && it.syncStatus == status && it.collectionPhase == phase }
-
-    override suspend fun countSamples(status: SyncStatus) = samples.values.count { it.syncStatus == status }
+    override suspend fun countSamplesBefore(
+        participantId: String,
+        status: SyncStatus,
+        phase: CollectionPhase,
+        beforeUtc: String
+    ) = samples.values.count {
+        it.participantId == participantId && it.syncStatus == status && it.collectionPhase == phase &&
+            it.occurredAt < beforeUtc
+    }
 
     override suspend fun pendingEvents(limit: Int) =
         events.values.filter { it.syncStatus == SyncStatus.PENDING }.sortedBy { it.occurredAt }.take(limit)
@@ -93,8 +98,6 @@ class FakeStore : SyncStore {
 
     override suspend fun addEventAttempts(ids: List<String>) =
         ids.forEach { events[it] = events.getValue(it).let { e -> e.copy(syncAttempts = e.syncAttempts + 1) } }
-
-    override suspend fun countEvents(status: SyncStatus) = events.values.count { it.syncStatus == status }
 
     override suspend fun countEventsOfType(participantId: String, type: EventType) =
         events.values.count { it.participantId == participantId && it.eventType == type }
@@ -111,9 +114,11 @@ fun sampleRow(
     index: Int,
     participantId: String = "p1",
     phase: CollectionPhase = CollectionPhase.MEASURING,
-    status: SyncStatus = SyncStatus.PENDING
+    status: SyncStatus = SyncStatus.PENDING,
+    /** 기록 시각을 직접 정할 때. 없으면 2026-11-20T00:00:00Z에서 [index]초 뒤. */
+    recordedAt: Instant? = null
 ): SensorSampleEntity {
-    val at = UtcTime.format(Instant.parse("2026-11-20T00:00:00Z").plusSeconds(index.toLong()))
+    val at = UtcTime.format(recordedAt ?: Instant.parse("2026-11-20T00:00:00Z").plusSeconds(index.toLong()))
     return SensorSampleEntity(
         sampleId = "s%04d".format(index),
         participantId = participantId,

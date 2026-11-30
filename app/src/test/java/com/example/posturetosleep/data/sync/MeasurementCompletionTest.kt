@@ -27,9 +27,9 @@ class MeasurementCompletionTest {
         start: Instant? = started,
         now: Instant = ended,
         pending: Int = 0,
-        conflicts: Int = 0,
+        measuringConflicts: Int = 0,
         already: Boolean = false
-    ) = Input(start, now, pending, conflicts, already)
+    ) = Input(start, now, pending, measuringConflicts, already)
 
     // ---- 순수 판정 ----
 
@@ -42,7 +42,7 @@ class MeasurementCompletionTest {
 
     @Test fun pendingBlocks() = assertEquals(Decision.PENDING_REMAINS, MeasurementCompletion.decide(input(pending = 1)))
 
-    @Test fun conflictBlocks() = assertEquals(Decision.CONFLICT_EXISTS, MeasurementCompletion.decide(input(conflicts = 1)))
+    @Test fun conflictBlocks() = assertEquals(Decision.CONFLICT_EXISTS, MeasurementCompletion.decide(input(measuringConflicts = 1)))
 
     @Test fun alreadyCreated() = assertEquals(Decision.ALREADY_CREATED, MeasurementCompletion.decide(input(already = true)))
 
@@ -111,6 +111,34 @@ class MeasurementCompletionTest {
         engine().run()
         assertEquals(SyncStatus.CONFLICT, store.samples.getValue(row.sampleId).syncStatus)
         assertTrue(completions().isEmpty())
+    }
+
+    @Test
+    fun anEventConflictDoesNotBlockTheCompletionEvent() = runTest {
+        store.add(eventRow("e-conflict", status = SyncStatus.CONFLICT))
+        engine().run()
+        assertEquals(1, completions().size)
+    }
+
+    @Test
+    fun aSampleConflictAfterThePeriodEndedDoesNotBlock() = runTest {
+        store.add(sampleRow(1, status = SyncStatus.CONFLICT, recordedAt = ended.plusSeconds(5)))
+        engine().run()
+        assertEquals(1, completions().size)
+    }
+
+    @Test
+    fun aSampleConflictJustBeforeThePeriodEndedBlocks() = runTest {
+        store.add(sampleRow(1, status = SyncStatus.CONFLICT, recordedAt = ended.minusMillis(1)))
+        engine().run()
+        assertTrue(completions().isEmpty())
+    }
+
+    @Test
+    fun aConflictInAnInterveningSampleDoesNotBlock() = runTest {
+        store.add(sampleRow(1, phase = CollectionPhase.INTERVENING, status = SyncStatus.CONFLICT))
+        engine().run()
+        assertEquals(1, completions().size)
     }
 
     @Test

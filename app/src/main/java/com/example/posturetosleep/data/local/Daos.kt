@@ -49,6 +49,19 @@ interface SensorSampleDao {
             "WHERE participantId = :participantId AND syncStatus = :status AND collectionPhase = :phase"
     )
     suspend fun countFor(participantId: String, status: SyncStatus, phase: CollectionPhase): Int
+
+    /** 한 참여자의 특정 단계 샘플 중 [beforeUtc](UtcTime 형식) 이전에 기록된 것의 수. 문자열 정렬이 시간순과 같다. */
+    @Query(
+        "SELECT COUNT(*) FROM sensor_sample " +
+            "WHERE participantId = :participantId AND syncStatus = :status AND collectionPhase = :phase " +
+            "AND occurredAt < :beforeUtc"
+    )
+    suspend fun countBefore(
+        participantId: String,
+        status: SyncStatus,
+        phase: CollectionPhase,
+        beforeUtc: String
+    ): Int
 }
 
 @Dao
