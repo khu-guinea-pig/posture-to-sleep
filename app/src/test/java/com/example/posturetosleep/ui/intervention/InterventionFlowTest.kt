@@ -73,44 +73,47 @@ class InterventionFlowTest {
 
     // ---- 목표 시각 안내 ----
 
-    @Test fun guidanceAtTargetAndEveryTwentyMinutesOnce() {
+    @Test fun guidanceAtTargetAndEveryTenMinutesOnce() {
         val g = TargetTimeGuidance()
         g.startSession("s1", targetAtMs = 10 * min)
         assertNull(g.update(9 * min, true))
-        assertEquals("목표 취침 시각이 되었어요.", g.update(10 * min, true))
+        assertEquals("목표 시간에 도달하였습니다", g.update(10 * min, true))
         assertNull(g.update(10 * min + 500, true))                       // 중복 없음
-        assertEquals("목표 취침 시각이 20분 지났어요.", g.update(30 * min, true))
-        assertNull(g.update(31 * min, true))
-        assertEquals("목표 취침 시각이 40분 지났어요.", g.update(50 * min, true))
+        assertNull(g.update(19 * min, true))
+        assertEquals("목표 시간이 10분 지났습니다", g.update(20 * min, true))
+        assertNull(g.update(21 * min, true))
+        assertEquals("목표 시간이 20분 지났습니다", g.update(30 * min, true))
+        assertEquals("목표 시간이 30분 지났습니다", g.update(40 * min, true))
     }
 
     @Test fun missedGuidanceWhileScreenOffIsNotBatched() {
         val g = TargetTimeGuidance()
         g.startSession("s1", targetAtMs = 0)
-        assertEquals("목표 취침 시각이 되었어요.", g.update(0, true))
+        assertEquals("목표 시간에 도달하였습니다", g.update(0, true))
         g.update(5 * min, false)                       // 화면 꺼짐
-        g.update(45 * min, false)                      // +20, +40 놓침
+        g.update(45 * min, false)                      // +10~+40 놓침
         assertNull(g.update(46 * min, true))           // 켜져도 놓친 안내를 띄우지 않음
-        assertEquals("목표 취침 시각이 60분 지났어요.", g.update(60 * min, true))
+        assertEquals("목표 시간이 50분 지났습니다", g.update(50 * min, true))
     }
 
     @Test fun guidanceNotShownForMilestonesBeforeSessionOrWhilePaused() {
         val g = TargetTimeGuidance()
         g.startSession("s1", targetAtMs = 0)
-        assertNull(g.update(25 * min, true))           // 세션이 +25분에 시작: 목표·+20 소급 안 함
+        assertNull(g.update(25 * min, true))           // 세션이 +25분에 시작: 목표·+10·+20 소급 안 함
         g.update(30 * min, false)                       // 수동 일시정지(보이지 않음)
         g.update(41 * min, false)
-        assertNull(g.update(42 * min, true))           // 재개: +40 놓친 것은 띄우지 않음
+        assertNull(g.update(42 * min, true))           // 재개: +30·+40 놓친 것은 띄우지 않음
         g.startSession("s1", targetAtMs = 0)            // 같은 세션 재호출은 기록 유지
         assertNull(g.update(43 * min, true))
+        assertEquals("목표 시간이 50분 지났습니다", g.update(50 * min, true))
     }
 
     @Test fun newSessionResetsGuidance() {
         val g = TargetTimeGuidance()
-        g.startSession("s1", 0); assertEquals("목표 취침 시각이 되었어요.", g.update(0, true))
+        g.startSession("s1", 0); assertEquals("목표 시간에 도달하였습니다", g.update(0, true))
         g.clear()
         g.startSession("s2", 100 * min)
-        assertEquals("목표 취침 시각이 되었어요.", g.update(100 * min, true))
+        assertEquals("목표 시간에 도달하였습니다", g.update(100 * min, true))
     }
 
     // ---- 화면 끄기·종료·수동 일시정지 ----

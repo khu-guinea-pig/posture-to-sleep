@@ -29,6 +29,9 @@ interface OverlaySink {
 class SystemOverlayWindow private constructor(private val app: Context) : OverlaySink {
     private var view: InterventionOverlayView? = null
 
+    /** 지금 떠 있는 창의 뷰(흑백 단계 3D 안내를 여기에 붙인다). 창이 없으면 null. */
+    val windowView: InterventionOverlayView? get() = view
+
     fun isAvailable(): Boolean = Settings.canDrawOverlays(app)
 
     override fun renderRaw(washAlpha: Double, tone: GrayTone, obscureProgress: Double, showBorder: Boolean) {
@@ -62,7 +65,9 @@ class SystemOverlayWindow private constructor(private val app: Context) : Overla
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                // 3D 안내(TextureView)는 하드웨어 가속 창에서만 그려진다.
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply {
             alpha = windowAlpha

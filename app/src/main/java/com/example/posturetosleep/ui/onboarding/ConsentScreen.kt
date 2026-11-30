@@ -21,13 +21,16 @@ class ConsentScreen(context: Context, private val onAgree: () -> Unit) {
         val c = context
         val page = DesignKit.page(c).apply {
             setPadding(paddingLeft, DesignTokens.dp(c, 40f), paddingRight, paddingBottom)
+            addView(DesignKit.text(c, "반가워요!", DesignTokens.Type.BODY, Palette.PRIMARY, bold = true).apply {
+                setPadding(0, 0, 0, DesignTokens.dp(c, 6f))
+            })
             addView(DesignKit.screenTitle(c, SplashScreen.APP_NAME, "편안한 밤을 위한 수면 루틴"))
 
             addView(DesignKit.card(c).apply {
                 addView(featureRow(c, "5일간 측정",
                     "평소 잠자리에서 스마트폰을 쓰는 자세와 주변 밝기를 기록해요. 이 기간에는 화면 개입이 없어요."))
                 addView(DesignKit.divider(c))
-                addView(featureRow(c, "1주간 개입",
+                addView(featureRow(c, "개입",
                     "고른 자세로 유도하고, 목표 취침 시각까지 화면을 점진적으로 가려요. 스마트폰 사용을 강제로 막지 않아요."))
             }, DesignKit.cardParams(c))
 
@@ -41,7 +44,7 @@ class ConsentScreen(context: Context, private val onAgree: () -> Unit) {
             }, DesignKit.cardParams(c))
 
             addView(DesignKit.infoNote(c, "연구 참여를 위해 동의가 필요해요. 개입 중에는 언제든 일시정지하거나 그날 개입을 취소할 수 있어요."))
-            addView(DesignKit.primaryButton(c, "연구 참여에 동의하기") { onAgree() },
+            addView(DesignKit.primaryButton(c, "시작하기") { onAgree() },
                 DesignKit.buttonParams(c, DesignTokens.Space.SECTION))
         }
         root = DesignKit.scrollPage(c, page)

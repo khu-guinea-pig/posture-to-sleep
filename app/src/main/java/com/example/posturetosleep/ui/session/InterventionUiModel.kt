@@ -115,7 +115,8 @@ object InterventionUiModel {
             obscurePercent = if (paused) 0 else percent(i.effect.obscureProgress),
             remaining = i.sessionTarget?.let { remaining(i.now, it) },
             ring = if (paused) HoldRing(0f, "--", "일시정지") else ring(i.hold),
-            showGuide = !paused && i.hasTarget && stage == InterventionStage.GUIDING
+            // 1단계(유도)와 2단계(가림) 모두 자세 안내를 보여 준다(11-30 요청). 2단계에서도 자세 판정·흑백은 계속된다.
+            showGuide = !paused && i.hasTarget
         )
     }
 

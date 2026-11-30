@@ -6,6 +6,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.Toast
 import com.example.posturetosleep.core.AppState
@@ -13,6 +14,7 @@ import com.example.posturetosleep.core.SessionState
 import com.example.posturetosleep.ui.candidate.CandidateLoad
 import com.example.posturetosleep.ui.candidate.CandidateRepository
 import com.example.posturetosleep.ui.guide.GuideConfig
+import com.example.posturetosleep.ui.intervention.AlertLevel
 import com.example.posturetosleep.ui.guide.GuideInput
 import com.example.posturetosleep.ui.guide.GuideOrientationTracker
 import com.example.posturetosleep.ui.guide.PostureGuideView
@@ -209,10 +211,12 @@ class InterventionHost(
     private val ticker = SafeTicker(TICK_MS)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val overlayView = InterventionOverlayView(context, windowAlpha = 1f)
+    /** 휴대폰 전체 출력일 때 다른 앱 위 창(흑백 단계 3D 안내를 이 창에 띄운다). */
+    private val phoneOverlay: SystemOverlayWindow? = if (phoneWide) SystemOverlayWindow.get(context) else null
     private val renderer = if (phoneWide) {
         InterventionRenderer(
             PreferSystemGrayscale(SystemGrayscaleOutput.shared(context), InAppGrayscalePreview(filterTarget)),
-            PreferSystemOverlay(SystemOverlayWindow.get(context), overlayView)
+            PreferSystemOverlay(phoneOverlay!!, overlayView)
         )
     } else {
         InterventionRenderer(InAppGrayscalePreview(filterTarget), overlayView)
@@ -225,6 +229,14 @@ class InterventionHost(
     private val guideConfig = GuideConfig(backdropAlpha = 0f, showTitle = false)
     private val orientation = GuideOrientationTracker()
     private var guide: PostureGuideView? = null
+    /**
+     * 흑백 단계 3D 안내(시험 앱과 같은 동작). 개입 화면 카드의 안내가 보이지 않을 때(개입 화면을 내렸거나 다른 앱을
+     * 쓰는 중) 흑백 단계가 되면 화면 위에 띄우고, 흑백이 꺼지면 서서히 내린다. 다른 앱 위 창을 쓸 수 있으면 그 창에,
+     * 아니면 이 층([layer]) 맨 위에 띄운다. 터치는 받지 않는다.
+     */
+    private var alertGuide: PostureGuideView? = null
+    private var alertGuideFading = false
+    private val alertGuideConfig = GuideConfig()
     private var effectsShown = false
     private var lastSession: SessionState? = null
     /** [개발자 시험] 개입 화면을 내려 아래 앱 화면(흑백·가림 미리보기)을 본다. */
@@ -263,16 +275,23 @@ class InterventionHost(
         if (st.session == SessionState.IDLE && lastSession != SessionState.IDLE) loadCandidates()
         lastSession = st.session
         driver.lastFrame?.let { renderer.render(it.effect); effectsShown = true }
+        val alertWanted = wantsAlertGuide(v)
+        if (alertWanted) showAlertGuide() else hideAlertGuide()
         when (v) {
             InterventionView.None -> { sheet.hide(); showScreen(false); removeGuide() }
             is InterventionView.Confirm -> { showScreen(false); removeGuide(); sheet.show(v) }
             is InterventionView.Running -> {
                 sheet.hide()
-                driver.lastFrame?.guidance?.let { currentGuidance = it } // 목표 시각 안내(기존 TargetTimeGuidance)
+                driver.lastFrame?.guidance?.let {
+                    // 목표 시각 안내(TargetTimeGuidance): 시점마다 한 번만 나오므로 나온 그 프레임에 토스트로도 띄운다.
+                    currentGuidance = it
+                    Toast.makeText(context.applicationContext, it, Toast.LENGTH_LONG).show()
+                }
                 screen.setGuidance(if (v.paused) null else currentGuidance)
                 screen.render(v)
                 showScreen(true)
-                if (v.showGuide) renderGuide() else removeGuide()
+                // 흑백 단계 안내가 떠 있으면 카드 안내는 내린다(3D 엔진을 둘 띄우지 않는다).
+                if (v.showGuide && !alertWanted) renderGuide() else removeGuide()
             }
             is InterventionView.Ended -> {
                 sheet.hide(); removeGuide()
@@ -300,6 +319,57 @@ class InterventionHost(
         renderer.release()
         effectsShown = false
         removeGuide()
+        removeAlertGuide()
+    }
+
+    /** 흑백 단계이고 개입 중(1단계 유도·2단계 가림)인데 개입 화면 카드의 안내가 보이지 않으면 true. */
+    private fun wantsAlertGuide(v: InterventionView): Boolean {
+        val effect = driver.lastFrame?.effect ?: return false
+        if (v !is InterventionView.Running || v.paused || !v.showGuide) return false
+        if (!effect.effectsOn || effect.level != AlertLevel.GRAYSCALE) return false
+        val cardVisible = screen.root.visibility == View.VISIBLE && layer.hasWindowFocus()
+        return !cardVisible
+    }
+
+    /** 다른 앱 위 창이 있으면 그 창, 없으면 이 층. */
+    private fun alertGuideParent(): FrameLayout = phoneOverlay?.takeIf { it.isAvailable() }?.windowView ?: layer
+
+    private fun showAlertGuide() {
+        val parent = alertGuideParent()
+        var g = alertGuide
+        if (g != null && g.parent !== parent) {
+            removeAlertGuide() // 창이 바뀌었으면(다른 앱 위 창이 새로 뜸 등) 새 자리에 다시 만든다
+            g = null
+        }
+        if (g != null && alertGuideFading) {
+            g.cancelFadeOut()
+            alertGuideFading = false
+        }
+        val view = g ?: PostureGuideView(parent.context, (parent as? InterventionOverlayView)?.windowAlpha ?: 1f).also {
+            parent.addView(it, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            alertGuide = it
+        }
+        guideInput(alertGuideConfig)?.let { view.render(it, SystemClock.elapsedRealtime()) }
+    }
+
+    private fun hideAlertGuide() {
+        val g = alertGuide ?: return
+        if (!g.isAttachedToWindow) { removeAlertGuide(); return } // 창이 먼저 내려간 경우
+        if (alertGuideFading) return
+        alertGuideFading = true
+        g.fadeOut {
+            (g.parent as? ViewGroup)?.removeView(g) // 떼면 Filament 엔진·모델이 해제된다
+            if (alertGuide === g) alertGuide = null
+            alertGuideFading = false
+        }
+    }
+
+    private fun removeAlertGuide() {
+        val g = alertGuide ?: return
+        alertGuide = null
+        alertGuideFading = false
+        g.animate().cancel()
+        (g.parent as? ViewGroup)?.removeView(g)
     }
 
     private fun hideAll() {
@@ -317,16 +387,17 @@ class InterventionHost(
             guide = it
             screen.guideBox.addView(it, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
+        guideInput(guideConfig)?.let { g.render(it, SystemClock.elapsedRealtime()) }
+    }
+
+    /** 판정과 같은 좌표의 3D 안내 입력. 판정이 없으면(슬라이더·센서 없음) 목표 자세만. 목표도 없으면 null. */
+    private fun guideInput(config: GuideConfig): GuideInput? {
         val j = driver.lastJudgement
         val input = source.postureInput()
         orientation.update(input?.rotationMatrix, driver.presenter.judge.head, input?.displayRotation ?: 0)
-        val guideInput = if (j != null) GuideInput.from(j, config = guideConfig, orientation = orientation)
-        else {
-            // 판정이 없으면(슬라이더·센서 없음) 목표 자세만 그린다. 목표는 판정기와 같은 값.
-            val target = driver.presenter.judge.target ?: driver.presenter.controller.target ?: return
-            GuideInput(current = null, target = target, config = guideConfig)
-        }
-        g.render(guideInput, SystemClock.elapsedRealtime())
+        if (j != null) return GuideInput.from(j, config = config, orientation = orientation)
+        val target = driver.presenter.judge.target ?: driver.presenter.controller.target ?: return null
+        return GuideInput(current = null, target = target, config = config)
     }
 
     private fun removeGuide() {

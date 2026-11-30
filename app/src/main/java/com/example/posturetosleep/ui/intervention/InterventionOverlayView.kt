@@ -20,7 +20,7 @@ import android.widget.FrameLayout
  *
  * 다른 앱 위 창으로 띄우는 코드는 [SystemOverlayWindow]. 앱 안 미리보기로 쓸 때는 [windowAlpha] = 1.
  */
-class InterventionOverlayView(context: Context, private val windowAlpha: Float) : FrameLayout(context), OverlaySink {
+class InterventionOverlayView(context: Context, val windowAlpha: Float) : FrameLayout(context), OverlaySink {
     private val wash = GrayWashView(context)
     private val obscure = CornerObscureView(context)
     private val border = PostureBorderView(context)

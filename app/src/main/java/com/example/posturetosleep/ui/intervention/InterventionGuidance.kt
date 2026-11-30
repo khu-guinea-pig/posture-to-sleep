@@ -11,8 +11,8 @@ object InterventionMessages {
     const val ACCEPT_LABEL = "네, 시작할게요"
     const val DECLINE_LABEL = "아직 준비 중이에요"
     const val THIRTY_MIN_BEFORE = "목표 취침 시각 30분 전이에요."
-    const val AT_TARGET = "목표 취침 시각이 되었어요."
-    fun minutesAfterTarget(minutes: Long) = "목표 취침 시각이 ${minutes}분 지났어요."
+    const val AT_TARGET = "목표 시간에 도달하였습니다"
+    fun minutesAfterTarget(minutes: Long) = "목표 시간이 ${minutes}분 지났습니다"
 }
 
 /**
@@ -57,7 +57,7 @@ data class ConfirmationContent(
 }
 
 /**
- * 목표 시각 안내(활성 세션 중): 목표 시각, +20분, +40분, +60분 … 순서로 한 번씩.
+ * 목표 시각 안내(활성 세션 중): 목표 시각, +10분, +20분, +30분 … 순서로 한 번씩. 화면에는 토스트로 띄운다.
  * 순수 로직. 시각은 단조 증가 시계(ms)로 받는다.
  *
  * - 세션·시점별로 한 번만 표시한다.
@@ -112,8 +112,8 @@ class TargetTimeGuidance(private val intervalMs: Long = DEFAULT_INTERVAL_MS) {
     }
 
     companion object {
-        /** [B 제안] 목표 이후 안내 간격 20분(요청 사양). */
-        const val DEFAULT_INTERVAL_MS = 20 * 60_000L
+        /** 목표 이후 안내 간격 10분(11-30 요청 사양, 이전 20분). */
+        const val DEFAULT_INTERVAL_MS = 10 * 60_000L
 
         /** 벽시계 목표 시각을 단조 증가 시계 값으로 바꾼다(한 번만 계산). */
         fun toMonotonic(target: ZonedDateTime, nowWall: ZonedDateTime, nowMs: Long): Long =
