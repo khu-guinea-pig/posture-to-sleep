@@ -4,8 +4,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.util.Log
 import com.example.posturetosleep.R
 
@@ -36,8 +38,18 @@ class ConfirmationNotifier(context: Context) {
             Log.i(TAG, "확인 알림 건너뜀: 알림 꺼짐")
             return false
         }
-        // B의 MainActivity 클래스에 의존하지 않고 런처 intent를 쓴다(클래스를 옮겨도 깨지지 않는다)
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        // 앱 화면(MainActivity)을 이름으로 명시해 연다(B 클래스를 import하지 않는다). debug 빌드에는 런처가
+        // 둘(MainActivity·DebugActivity)이라 기본 실행 intent는 DebugActivity로 갈 수 있다(팀 협의로 명시 방식 채택).
+        // 이름이 해석되지 않으면(클래스 이동 등) 기존 런처 intent로 대신한다.
+        val main = Intent().setClassName(context, MAIN_ACTIVITY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val mainExists = try {
+            context.packageManager.getActivityInfo(ComponentName(context, MAIN_ACTIVITY), 0)
+            true
+        } catch (e: PackageManager.NameNotFoundException) {
+            false
+        }
+        val launch = main.takeIf { mainExists }
+            ?: context.packageManager.getLaunchIntentForPackage(context.packageName)
         if (launch == null) {
             Log.w(TAG, "확인 알림 건너뜀: 실행 intent 없음")
             return false
@@ -76,5 +88,7 @@ class ConfirmationNotifier(context: Context) {
 
     private companion object {
         const val TAG = "PTS"
+        /** 알림을 누르면 열 앱 화면(B). */
+        const val MAIN_ACTIVITY = "com.example.posturetosleep.ui.MainActivity"
     }
 }
