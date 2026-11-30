@@ -2,6 +2,7 @@ package com.example.posturetosleep.recording
 
 import com.example.posturetosleep.core.AppClock
 import com.example.posturetosleep.core.BedState
+import com.example.posturetosleep.core.ContentAxes
 import com.example.posturetosleep.core.ExperimentPhase
 import com.example.posturetosleep.core.GravityVector
 import com.example.posturetosleep.core.HomeState
@@ -29,7 +30,7 @@ fun interface EventSink {
 data class TickInput(
     /** 단조 증가 시계(ms). 화면 꺼짐 유예 시간 계산에 쓴다. */
     val nowMs: Long,
-    /** 이번 틱에 쓸 수 있는 최신 중력 값. 센서 값이 오래돼서 쓸 수 없으면 null. */
+    /** 이번 틱에 쓸 수 있는 최신 중력 값(기기 축 원시). 센서 값이 오래돼서 쓸 수 없으면 null. */
     val gravity: GravityVector?,
     val illuminanceLux: Float?,
     /** 히스테리시스를 거친 확정 침대 상태. */
@@ -41,7 +42,9 @@ data class TickInput(
     val localTime: LocalTime,
     val session: SessionInfo?,
     /** 이번 틱에 중력 센서에 문제가 있는지. 없으면 null. */
-    val sensorProblem: SensorProblem? = null
+    val sensorProblem: SensorProblem? = null,
+    /** 화면 회전(Surface.ROTATION_* 0~3). 읽지 못했으면 null이고, 그때는 중력을 보정하지 않고 저장한다. */
+    val displayRotation: Int? = null
 )
 
 data class RecorderStatus(
@@ -148,7 +151,10 @@ class SampleRecorder(
     }
 
     private fun buildSample(input: TickInput, participantId: String, sessionId: String?): SensorSampleEntity? {
-        val gravity = input.gravity ?: return null
+        val raw = input.gravity ?: return null
+        val rotation = input.displayRotation
+        // 같은 몸 자세면 세로·가로로 들어도 같은 값이 되도록 화면 내용 축으로 돌려 저장한다(회전 값도 함께 남긴다).
+        val gravity = rotation?.let { ContentAxes.fromDevice(raw, it) } ?: raw
         val phase = when (input.phase) {
             ExperimentPhase.MEASURING -> CollectionPhase.MEASURING
             ExperimentPhase.INTERVENING -> CollectionPhase.INTERVENING
@@ -164,7 +170,8 @@ class SampleRecorder(
             gravityZ = gravity.z,
             illuminanceLux = input.illuminanceLux?.toDouble(),
             collectionPhase = phase,
-            bedState = input.bed
+            bedState = input.bed,
+            displayRotation = rotation
         )
     }
 }

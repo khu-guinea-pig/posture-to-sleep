@@ -86,8 +86,23 @@ class InterventionFlowTest {
 
     @Test fun displayRotationDoesNotChangeZoneAngle() {
         val p = activePresenter(mutableListOf(), nowWall = kst(11, 30, 23, 45))
-        val t = p.feed(tilt(5.0), 0, 11, rotation = 1) // 가로 화면이어도 원시 중력으로 비교
+        val t = p.feed(tilt(5.0), 0, 11, rotation = 1) // z축 기준 회전이라 화면 축으로 돌려도 바로 누운 목표와의 각도는 같다
         assertEquals(5.0, p.frame(t).effect.angleDegrees!!, 1e-6)
+    }
+
+    @Test fun sameBodyPostureHeldSidewaysMatchesUprightTarget() {
+        // 옆으로 누워 폰을 세로로 세운 목표(화면 내용 축: 중력이 내용 위쪽 +y). 같은 몸 자세에서 가로로 들면 기기 축 중력은 +x지만
+        // 화면이 90° 돌아가 있으므로(ROTATION_90) 화면 내용 축으로는 목표와 같다.
+        val sideways = GravityVector(9.81, 0.0, 0.0)
+        fun angleWith(rotation: Int): Double {
+            val p = InterventionPresenter(dispatch = {})
+            p.controller.setTarget(GravityVector(0.0, 9.81, 0.0))
+            p.onSession(SessionState.ACTIVE, "s1", null, 0, kst(11, 30, 23, 45))
+            val t = p.feed(sideways, 0, 11, rotation = rotation)
+            return p.frame(t).effect.angleDegrees!!
+        }
+        assertEquals(0.0, angleWith(rotation = 1), 1e-6)  // 가로 화면: 목표 안
+        assertEquals(90.0, angleWith(rotation = 0), 1e-6) // 화면이 돌지 않았으면(세로 고정) 다른 자세
     }
 
     @Test fun sameSensorObjectIsCountedOnce() {

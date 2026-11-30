@@ -46,10 +46,11 @@ class SupabaseExperimentApiTest {
 
     private fun uuid(n: Int) = "00000000-0000-4000-8000-%012x".format(n)
 
-    private fun sample(n: Int, session: String? = null, lux: Double? = null) = SensorSampleUpload(
+    private fun sample(n: Int, session: String? = null, lux: Double? = null, rotation: Int? = null) = SensorSampleUpload(
         sampleId = uuid(n), participantId = "p1", sessionId = session,
         occurredAt = "2026-11-28T01:00:00+09:00", gravity = GravityVector(0.1, 0.2, 9.8),
-        illuminanceLux = lux, collectionPhase = CollectionPhase.MEASURING, bedState = BedState.IN_BED
+        illuminanceLux = lux, collectionPhase = CollectionPhase.MEASURING, bedState = BedState.IN_BED,
+        displayRotation = rotation
     )
 
     private fun event(n: Int, payload: Map<String, Any?> = emptyMap()) = InterventionEventUpload(
@@ -74,12 +75,12 @@ class SupabaseExperimentApiTest {
     private val sampleRow = """{"sample_id": "${uuid(14)}", "participant_id": "p1", "session_id": null,
         "occurred_at": "2026-11-27T16:00:00+00:00", "received_at": "2026-11-28T14:03:14.765595+00:00",
         "gravity_x": 0.1, "gravity_y": 0.2, "gravity_z": 9.8, "illuminance_lux": 3.5,
-        "collection_phase": "MEASURING", "schema_version": 1, "bed_state": "IN_BED"}"""
+        "collection_phase": "MEASURING", "schema_version": 1, "bed_state": "IN_BED", "display_rotation": 1}"""
 
     @Test
     fun `샘플 적재 요청은 계약대로 헤더와 본문을 만든다`() = runBlocking {
         server.enqueue(json("[$sampleRow]", 201))
-        val result = api.insertSamples(listOf(sample(14, lux = 3.5), sample(15, session = uuid(99))))
+        val result = api.insertSamples(listOf(sample(14, lux = 3.5, rotation = 1), sample(15, session = uuid(99))))
 
         val req = server.takeRequest()
         assertEquals("POST", req.method)
@@ -97,7 +98,7 @@ class SupabaseExperimentApiTest {
         assertEquals(
             setOf(
                 "sample_id", "participant_id", "session_id", "occurred_at", "gravity_x", "gravity_y", "gravity_z",
-                "illuminance_lux", "collection_phase", "bed_state", "schema_version"
+                "illuminance_lux", "collection_phase", "bed_state", "display_rotation", "schema_version"
             ),
             rows[0].keys
         )
@@ -109,6 +110,8 @@ class SupabaseExperimentApiTest {
         assertFalse(rows[0].containsKey("received_at"))
         assertEquals("2026-11-28T01:00:00+09:00", rows[0]["occurred_at"]!!.jsonPrimitive.content)
         assertEquals("IN_BED", rows[0]["bed_state"]!!.jsonPrimitive.content)
+        assertEquals("1", rows[0]["display_rotation"]!!.jsonPrimitive.content)
+        assertEquals(JsonNull, rows[1]["display_rotation"]) // 회전을 읽지 못한 샘플
         assertEquals("MEASURING", rows[0]["collection_phase"]!!.jsonPrimitive.content)
         assertEquals(setOf(uuid(14)), result)
     }
@@ -202,6 +205,7 @@ class SupabaseExperimentApiTest {
         assertEquals(3.5, s.illuminanceLux!!, 0.0)
         assertEquals(CollectionPhase.MEASURING, s.collectionPhase)
         assertEquals(BedState.IN_BED, s.bedState)
+        assertEquals(1, s.displayRotation)
         assertEquals(1, s.schemaVersion)
     }
 

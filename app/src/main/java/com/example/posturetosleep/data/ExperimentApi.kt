@@ -12,10 +12,12 @@ data class SensorSampleUpload(
     val participantId: String,
     val sessionId: String?,
     val occurredAt: String,
+    /** 화면 내용 축 중력. [displayRotation]이 null이면 기기 축 원시 값. */
     val gravity: GravityVector,
     val illuminanceLux: Double?,
     val collectionPhase: CollectionPhase,
     val bedState: BedState,
+    val displayRotation: Int? = null,
     val schemaVersion: Int = 1
 )
 

@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * 폰 안의 로컬 DB. 스키마를 바꾸면 version을 올리고 마이그레이션을 추가한다
@@ -17,7 +19,7 @@ import androidx.room.RoomDatabase
         PhaseCacheEntity::class,
         SelectedTargetEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -32,8 +34,15 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, NAME)
-                // 마이그레이션이 생기면 여기에 .addMigrations(...)를 추가한다.
+                .addMigrations(MIGRATION_1_2)
                 .build()
+
+        /** 1 → 2: 샘플에 화면 회전(`displayRotation`)을 추가한다. 이미 저장된 샘플은 null(보정 전 원시 값)이다. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE sensor_sample ADD COLUMN displayRotation INTEGER")
+            }
+        }
 
         @Volatile
         private var instance: AppDatabase? = null

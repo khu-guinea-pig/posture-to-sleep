@@ -1,6 +1,7 @@
 package com.example.posturetosleep.ui.intervention
 
 import com.example.posturetosleep.core.AppCommand
+import com.example.posturetosleep.core.ContentAxes
 import com.example.posturetosleep.core.GravityVector
 import com.example.posturetosleep.core.InterventionStage
 import com.example.posturetosleep.core.SessionState
@@ -22,7 +23,7 @@ data class InterventionFrame(
  * - 세션 상태·세션 ID: `AppState.session`, `AppState.sessionId` → [onSession]
  * - 이번 세션의 날짜가 붙은 목표 취침 시각: AppState에 없어 B가 수면 일정으로 정함 → [onSession]의 `sessionTarget`
  * - 현재 자세: `AppState.gravity`·화면 회전(회전 벡터는 계약에 없음) → [onPosture].
- *   영역(목표 안/밖)은 기기 축 원시 중력과 목표의 각도로 정하고([PostureZoneTracker], 15°·10초 윈도우),
+ *   영역(목표 안/밖)은 화면 내용 축으로 돌린 중력([ContentAxes])과 목표의 각도로 정하고([PostureZoneTracker], 15°·10초 윈도우),
  *   3D 안내 좌표는 기존 [PostureJudge]로 만든다. 각도를 직접 넣는 [onAngle]은 슬라이더 시험용이다.
  * - 목표 자세: `AppState.selectedTarget` → [setSelectedTarget](개발자 시험은 [setCandidateTarget])
  * - 화면 켜짐·꺼짐: `PowerManager.isInteractive` → [onScreen]
@@ -100,8 +101,8 @@ class InterventionPresenter(
 
     /**
      * 실제 판정 흐름.
-     * - 영역: 기기 축 원시 중력(회전 행렬만 있으면 거기서 구함)을 [InterventionEffectController.onGravity]에 넣는다.
-     *   화면 회전 보정을 하지 않는다(후보의 대표 벡터도 기기 축 원시 중력이다).
+     * - 영역: 기기 축 중력(회전 행렬만 있으면 거기서 구함)을 화면 내용 축으로 돌려 [InterventionEffectController.onGravity]에
+     *   넣는다. 후보의 대표 벡터도 같은 축으로 저장된 샘플에서 나오므로, 같은 몸 자세면 세로·가로와 관계없이 맞는다.
      * - 3D 안내: [PostureJudge]의 판정(기존 좌표)을 돌려준다.
      * - PAUSED에서는 판정하지 않고 null(문서: 일시정지 중 수집·효과·판정 중단).
      * - ACTIVE가 아니면(세션 전 등) 화면 표시용으로 판정만 돌려주고 효과에는 넣지 않는다.
@@ -119,7 +120,7 @@ class InterventionPresenter(
             val fresh = key != null && key !== lastSampleKey
             if (fresh) lastSampleKey = key
             val raw = if (fresh) input.gravity ?: input.rotationMatrix?.let { PostureJudge.gravityFromRotation(it) } else null
-            controller.onGravity(raw, nowMs)
+            controller.onGravity(raw?.let { ContentAxes.fromDevice(it, input.displayRotation) }, nowMs)
         }
         return judge.judge(input)
     }

@@ -9,12 +9,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.hardware.display.DisplayManager
 import android.location.LocationManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import android.view.Display
 import com.example.posturetosleep.core.AppCoreProvider
 import com.example.posturetosleep.core.AppState
 import com.example.posturetosleep.core.GravityBedClassifier
@@ -232,7 +234,8 @@ class CollectionService : Service() {
                                 gravitySensorAvailable = sensorHub.gravitySensorAvailable,
                                 listenerRegistrationFailed = sensorHub.gravityRegistrationFailed,
                                 gravityFresh = result.gravityFresh
-                            )
+                            ),
+                            displayRotation = displayRotation()
                         )
                     )
                     DeviceInputs.recorderStatus.value = status
@@ -315,6 +318,13 @@ class CollectionService : Service() {
         Log.i(TAG, "수집 중지")
         super.onDestroy()
     }
+
+    /**
+     * 기기 화면 전체의 회전(Surface.ROTATION_* 0~3). 우리 앱이 아니라 지금 보이는 앱의 방향이다.
+     * 읽지 못하면 null이고, 그 샘플은 중력을 보정하지 않고 저장한다.
+     */
+    private fun displayRotation(): Int? =
+        getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
 
     private fun acquireWakeLock() {
         val pm = getSystemService(PowerManager::class.java)

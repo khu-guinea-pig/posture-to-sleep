@@ -1,0 +1,374 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 2,
+    "identityHash": "5e0c48dacbafac08b3e9795b76c59ec7",
+    "entities": [
+      {
+        "tableName": "sensor_sample",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`sampleId` TEXT NOT NULL, `participantId` TEXT NOT NULL, `sessionId` TEXT, `occurredAt` TEXT NOT NULL, `gravityX` REAL NOT NULL, `gravityY` REAL NOT NULL, `gravityZ` REAL NOT NULL, `illuminanceLux` REAL, `collectionPhase` TEXT NOT NULL, `bedState` TEXT NOT NULL, `displayRotation` INTEGER, `schemaVersion` INTEGER NOT NULL, `syncStatus` TEXT NOT NULL, `receivedAt` TEXT, `syncAttempts` INTEGER NOT NULL, PRIMARY KEY(`sampleId`))",
+        "fields": [
+          {
+            "fieldPath": "sampleId",
+            "columnName": "sampleId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "participantId",
+            "columnName": "participantId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sessionId",
+            "columnName": "sessionId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "occurredAt",
+            "columnName": "occurredAt",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "gravityX",
+            "columnName": "gravityX",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "gravityY",
+            "columnName": "gravityY",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "gravityZ",
+            "columnName": "gravityZ",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "illuminanceLux",
+            "columnName": "illuminanceLux",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "collectionPhase",
+            "columnName": "collectionPhase",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bedState",
+            "columnName": "bedState",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displayRotation",
+            "columnName": "displayRotation",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "schemaVersion",
+            "columnName": "schemaVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "syncStatus",
+            "columnName": "syncStatus",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "receivedAt",
+            "columnName": "receivedAt",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "syncAttempts",
+            "columnName": "syncAttempts",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "sampleId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_sensor_sample_syncStatus_occurredAt",
+            "unique": false,
+            "columnNames": [
+              "syncStatus",
+              "occurredAt"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_sensor_sample_syncStatus_occurredAt` ON `${TABLE_NAME}` (`syncStatus`, `occurredAt`)"
+          }
+        ]
+      },
+      {
+        "tableName": "event",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`eventId` TEXT NOT NULL, `participantId` TEXT NOT NULL, `sessionId` TEXT, `eventType` TEXT NOT NULL, `occurredAt` TEXT NOT NULL, `payloadJson` TEXT NOT NULL, `schemaVersion` INTEGER NOT NULL, `syncStatus` TEXT NOT NULL, `receivedAt` TEXT, `syncAttempts` INTEGER NOT NULL, PRIMARY KEY(`eventId`))",
+        "fields": [
+          {
+            "fieldPath": "eventId",
+            "columnName": "eventId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "participantId",
+            "columnName": "participantId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sessionId",
+            "columnName": "sessionId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "eventType",
+            "columnName": "eventType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "occurredAt",
+            "columnName": "occurredAt",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "payloadJson",
+            "columnName": "payloadJson",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "schemaVersion",
+            "columnName": "schemaVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "syncStatus",
+            "columnName": "syncStatus",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "receivedAt",
+            "columnName": "receivedAt",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "syncAttempts",
+            "columnName": "syncAttempts",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "eventId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_event_syncStatus_occurredAt",
+            "unique": false,
+            "columnNames": [
+              "syncStatus",
+              "occurredAt"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_event_syncStatus_occurredAt` ON `${TABLE_NAME}` (`syncStatus`, `occurredAt`)"
+          }
+        ]
+      },
+      {
+        "tableName": "session",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`sessionId` TEXT NOT NULL, `participantId` TEXT NOT NULL, `state` TEXT NOT NULL, `interventionStage` TEXT NOT NULL, `startedAt` TEXT NOT NULL, `endedAt` TEXT, `endReason` TEXT, PRIMARY KEY(`sessionId`))",
+        "fields": [
+          {
+            "fieldPath": "sessionId",
+            "columnName": "sessionId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "participantId",
+            "columnName": "participantId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "interventionStage",
+            "columnName": "interventionStage",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedAt",
+            "columnName": "startedAt",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endedAt",
+            "columnName": "endedAt",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "endReason",
+            "columnName": "endReason",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "sessionId"
+          ]
+        }
+      },
+      {
+        "tableName": "phase_cache",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `participantId` TEXT NOT NULL, `phase` TEXT NOT NULL, `phaseUpdatedAt` TEXT, `analysisRetryCount` INTEGER NOT NULL, `analysisLastError` TEXT, `analysisLastAttemptAt` TEXT, `cachedAt` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "participantId",
+            "columnName": "participantId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "phase",
+            "columnName": "phase",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "phaseUpdatedAt",
+            "columnName": "phaseUpdatedAt",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "analysisRetryCount",
+            "columnName": "analysisRetryCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "analysisLastError",
+            "columnName": "analysisLastError",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "analysisLastAttemptAt",
+            "columnName": "analysisLastAttemptAt",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "cachedAt",
+            "columnName": "cachedAt",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "selected_target",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `participantId` TEXT NOT NULL, `candidateId` TEXT NOT NULL, `gravityX` REAL NOT NULL, `gravityY` REAL NOT NULL, `gravityZ` REAL NOT NULL, `isExplicit` INTEGER NOT NULL, `savedAt` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "participantId",
+            "columnName": "participantId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "candidateId",
+            "columnName": "candidateId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "gravityX",
+            "columnName": "gravityX",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "gravityY",
+            "columnName": "gravityY",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "gravityZ",
+            "columnName": "gravityZ",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isExplicit",
+            "columnName": "isExplicit",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "savedAt",
+            "columnName": "savedAt",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5e0c48dacbafac08b3e9795b76c59ec7')"
+    ]
+  }
+}

@@ -1,5 +1,6 @@
 package com.example.posturetosleep.ui.intervention
 
+import com.example.posturetosleep.core.ContentAxes
 import com.example.posturetosleep.core.GravityVector
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -51,13 +52,8 @@ object PostureDeviation {
         val equivalentDegrees: Double get() = ratio * BOUNDARY_DEGREES
     }
 
-    /** 휴대폰 좌표 → 내용 기준 좌표. [rotation]은 Surface.ROTATION_* 값(0~3). */
-    fun toContent(g: GravityVector, rotation: Int): GravityVector = when (rotation) {
-        ROTATION_90 -> GravityVector(-g.y, g.x, g.z)
-        ROTATION_180 -> GravityVector(-g.x, -g.y, g.z)
-        ROTATION_270 -> GravityVector(g.y, -g.x, g.z)
-        else -> g
-    }
+    /** 휴대폰 좌표 → 내용 기준 좌표. [rotation]은 Surface.ROTATION_* 값(0~3). 샘플 저장과 같은 [ContentAxes]를 쓴다. */
+    fun toContent(g: GravityVector, rotation: Int): GravityVector = ContentAxes.fromDevice(g, rotation)
 
     /**
      * - 위아래(pitch) = 내용 위쪽이 들린 정도 = atan2(y, √(x²+z²))

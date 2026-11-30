@@ -38,7 +38,7 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 
 ### 3.2 센서 샘플
 
-- 중력 벡터는 기기 축의 원시 값(m/s²)으로 1초 간격으로 기록한다. 중력 센서(`TYPE_GRAVITY`)가 없는 기기는 가속도계 값을 저역 통과 필터로 걸러 대신 기록한다. 중력 센서와 가속도계가 모두 없거나 읽기에 실패하면 자세 샘플을 만들지 않고 `SENSOR_UNAVAILABLE`을 기록한다. 조도 결측은 NULL로 저장한다.
+- 중력 벡터(m/s²)는 1초 간격으로 기록한다. 샘플마다 화면 회전 `display_rotation`(Android `Surface.ROTATION_*`, 0~3)을 함께 보내고, 중력은 그 회전으로 돌린 **화면 내용 축**(내용 오른쪽 +x, 위쪽 +y, 화면 밖 +z) 값으로 보낸다. 같은 몸 자세면 휴대폰을 세로·가로로 들어도 같은 값이 되게 하려는 것이다. 회전을 읽지 못하면 `display_rotation = NULL`이고 중력은 기기 축 원시 값이다. 자세 후보의 대표 벡터와 개입 중 목표 자세 판정도 같은 축을 쓴다([ContentAxes.kt](../app/src/main/java/com/example/posturetosleep/core/ContentAxes.kt)). 중력 센서(`TYPE_GRAVITY`)가 없는 기기는 가속도계 값을 저역 통과 필터로 걸러 대신 기록한다. 중력 센서와 가속도계가 모두 없거나 읽기에 실패하면 자세 샘플을 만들지 않고 `SENSOR_UNAVAILABLE`을 기록한다. 조도 결측은 NULL로 저장한다.
 - 샘플마다 그 시점의 침대 판정 결과를 `bed_state`(`IN_BED`/`OUT_OF_BED`/`UNKNOWN`)로 함께 보낸다. 분석 워커는 측정 기간의 `IN_BED` 샘플만 군집화한다.
 - 화면 켜짐·꺼짐은 샘플 필드가 아닌 상태 변경 이벤트다. 서버 샘플에 위치 좌표나 집 안/밖 상태를 넣지 않는다. 침대 판정 모델의 입력과 `UNKNOWN` 처리는 [시스템 구조와 상태 전이](architecture.md#2-android-내부-책임)를 따른다.
 

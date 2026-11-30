@@ -38,7 +38,7 @@ data class EffectState(
  *
  * 입력은 모두 호출자가 넣는다.
  * - 세션 상태: [onSessionChanged] ← A의 `AppState.session`
- * - 현재 자세: [onGravity] ← `AppState.gravity`(기기 축 원시 중력, 새 값일 때만). [개발자 시험] 각도 입력은 [onAngle]
+ * - 현재 자세: [onGravity] ← `AppState.gravity`를 화면 내용 축으로 돌린 값(새 값일 때만, [InterventionPresenter]가 돌린다). [개발자 시험] 각도 입력은 [onAngle]
  * - 목표 자세: [setTarget] ← 선택한 후보의 `representativeGravity`
  * - 화면 켜짐·꺼짐: [onScreenOff]/[onScreenOn]
  * - 시각: 모든 `nowMs`는 단조 증가 시계 값
@@ -73,7 +73,7 @@ class InterventionEffectController(zoneConfig: ZoneConfig = ZoneConfig()) {
     }
 
     /**
-     * 틱마다 부른다. [newSample]은 이번에 새로 들어온 중력(기기 축 원시값)이고, 새 값이 없으면 null을 넣는다
+     * 틱마다 부른다. [newSample]은 이번에 새로 들어온 중력(화면 내용 축)이고, 새 값이 없으면 null을 넣는다
      * (같은 값을 다시 넣지 않는다). 판단은 1초마다 최근 윈도우 이동평균으로 한다.
      */
     fun onGravity(newSample: GravityVector?, nowMs: Long) {
