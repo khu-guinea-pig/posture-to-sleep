@@ -217,6 +217,7 @@ class SupabaseExperimentApi(
                 "illuminance_lux" to JsonPrimitive(illuminanceLux),
                 "collection_phase" to JsonPrimitive(collectionPhase.name),
                 "bed_state" to JsonPrimitive(bedState.name),
+                "display_rotation" to JsonPrimitive(displayRotation),
                 "schema_version" to JsonPrimitive(schemaVersion)
             )
         )
@@ -263,6 +264,7 @@ class SupabaseExperimentApi(
             illuminanceLux = field("illuminance_lux")?.jsonPrimitive?.doubleOrNull,
             collectionPhase = CollectionPhase.valueOf(str("collection_phase")),
             bedState = BedState.valueOf(str("bed_state")),
+            displayRotation = field("display_rotation")?.jsonPrimitive?.intOrNull,
             schemaVersion = int("schema_version")
         )
 

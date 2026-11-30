@@ -268,6 +268,7 @@ class SyncEngine(
             illuminanceLux = illuminanceLux,
             collectionPhase = collectionPhase,
             bedState = bedState,
+            displayRotation = displayRotation,
             schemaVersion = schemaVersion
         )
 
@@ -287,7 +288,7 @@ class SyncEngine(
             a.sampleId == b.sampleId && a.participantId == b.participantId && a.sessionId == b.sessionId &&
                 sameInstant(a.occurredAt, b.occurredAt) && a.gravity == b.gravity &&
                 a.illuminanceLux == b.illuminanceLux && a.collectionPhase == b.collectionPhase &&
-                a.bedState == b.bedState && a.schemaVersion == b.schemaVersion
+                a.bedState == b.bedState && a.displayRotation == b.displayRotation && a.schemaVersion == b.schemaVersion
 
         /** 시각은 시각 값으로, payload는 JSON 객체로(숫자 1과 1.0은 같은 값) 비교한다. */
         internal fun sameEvent(a: InterventionEventUpload, b: InterventionEventUpload): Boolean =

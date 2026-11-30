@@ -66,7 +66,7 @@ data class ZoneConfig(
 /**
  * 최근 [ZoneConfig.windowMs] 동안 실제로 들어온 중력 샘플(시간 기준). 순수 로직이며 시각은 단조 증가 시계(ms).
  * 타이머 횟수가 아니라 새 센서값이 들어올 때만 넣고([add]), 받은 시각으로 오래된 것을 버린다.
- * 값은 기기 축 원시 중력 그대로 쓰되 단위벡터로 바꿔 보관한다(후보의 대표 벡터도 기기 축 원시 중력을 정규화한 값).
+ * 값은 화면 내용 축 중력([com.example.posturetosleep.core.ContentAxes])을 단위벡터로 바꿔 보관한다(후보의 대표 벡터도 같은 축을 정규화한 값).
  */
 class GravityWindow(var windowMs: Long = ZoneConfig.DEFAULT_WINDOW_MS) {
     private class Sample(val atMs: Long, val x: Double, val y: Double, val z: Double)

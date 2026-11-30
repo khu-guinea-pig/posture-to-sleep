@@ -22,12 +22,15 @@ data class SensorSampleEntity(
     val participantId: String,
     val sessionId: String?,
     val occurredAt: String,
+    /** 화면 내용 축 중력(m/s², [com.example.posturetosleep.core.ContentAxes]). [displayRotation]이 null이면 기기 축 원시 값. */
     val gravityX: Double,
     val gravityY: Double,
     val gravityZ: Double,
     val illuminanceLux: Double?,
     val collectionPhase: CollectionPhase,
     val bedState: BedState,
+    /** 샘플을 만들 때의 화면 회전(Surface.ROTATION_* 0~3). 읽지 못했으면 null이고, 그때 중력은 보정하지 않았다. */
+    val displayRotation: Int? = null,
     val schemaVersion: Int = 1,
     val syncStatus: SyncStatus = SyncStatus.PENDING,
     /** 서버가 최초 적재 시 부여한 시각. 응답으로 받은 값을 저장한다. */

@@ -66,7 +66,8 @@ class SampleRecorderTest {
         bed: BedState = BedState.IN_BED,
         gravity: GravityVector? = this.gravity,
         lux: Float? = 12f,
-        problem: SensorProblem? = null
+        problem: SensorProblem? = null,
+        rotation: Int? = null
     ) = TickInput(
         nowMs = seconds * 1_000L,
         gravity = gravity,
@@ -78,7 +79,8 @@ class SampleRecorderTest {
         settings = settings,
         localTime = time,
         session = session,
-        sensorProblem = problem
+        sensorProblem = problem,
+        displayRotation = rotation
     )
 
     // ---- 샘플 ----
@@ -95,6 +97,23 @@ class SampleRecorderTest {
         assertEquals(9.7, s.gravityZ, 0.0)
         assertEquals(12.0, s.illuminanceLux!!, 0.0)
         assertNull(s.sessionId)
+    }
+
+    @Test
+    fun gravityIsStoredInContentAxesWithTheRotation() = runTest {
+        // 가로(ROTATION_90): 화면 내용 축으로 돌려 저장하고 회전 값을 함께 남긴다. z는 그대로다.
+        recorder.onTick(tick(0, gravity = GravityVector(9.0, 1.0, 2.0), rotation = 1))
+        // 세로(ROTATION_0)는 그대로, 회전을 읽지 못하면(null) 보정 없이 원시 값
+        recorder.onTick(tick(1, gravity = GravityVector(9.0, 1.0, 2.0), rotation = 0))
+        recorder.onTick(tick(2, gravity = GravityVector(9.0, 1.0, 2.0), rotation = null))
+
+        val (landscape, portrait, unknown) = samples.saved
+        assertEquals(GravityVector(-1.0, 9.0, 2.0), GravityVector(landscape.gravityX, landscape.gravityY, landscape.gravityZ))
+        assertEquals(1, landscape.displayRotation)
+        assertEquals(GravityVector(9.0, 1.0, 2.0), GravityVector(portrait.gravityX, portrait.gravityY, portrait.gravityZ))
+        assertEquals(0, portrait.displayRotation)
+        assertEquals(GravityVector(9.0, 1.0, 2.0), GravityVector(unknown.gravityX, unknown.gravityY, unknown.gravityZ))
+        assertNull(unknown.displayRotation)
     }
 
     @Test
