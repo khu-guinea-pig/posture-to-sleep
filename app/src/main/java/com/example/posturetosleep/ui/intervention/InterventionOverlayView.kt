@@ -18,9 +18,9 @@ import android.widget.FrameLayout
  * - 가림: 최종 최대 [OBSCURE_MAX_ALPHA] (0.5, 기존 시험값)
  * - 테두리: 픽셀 불투명 → 최종 [windowAlpha]
  *
- * 창을 띄우는 코드(WindowManager, 권한)는 Manifest 변경이 필요해 시험 장치 쪽에 둔다.
+ * 다른 앱 위 창으로 띄우는 코드는 [SystemOverlayWindow]. 앱 안 미리보기로 쓸 때는 [windowAlpha] = 1.
  */
-class InterventionOverlayView(context: Context, private val windowAlpha: Float) : FrameLayout(context) {
+class InterventionOverlayView(context: Context, private val windowAlpha: Float) : FrameLayout(context), OverlaySink {
     private val wash = GrayWashView(context)
     private val obscure = CornerObscureView(context)
     private val border = PostureBorderView(context)
@@ -47,7 +47,7 @@ class InterventionOverlayView(context: Context, private val windowAlpha: Float) 
     /**
      * 단계식 알림([PostureAlertTracker])용. 회색 막 최종 불투명도와 색, 가림 진행률, 테두리를 직접 넣는다.
      */
-    fun renderRaw(washAlpha: Double, tone: GrayTone, obscureProgress: Double, showBorder: Boolean) {
+    override fun renderRaw(washAlpha: Double, tone: GrayTone, obscureProgress: Double, showBorder: Boolean) {
         wash.set(tone, (washAlpha / windowAlpha).toFloat())
         obscure.progress = obscureProgress.toFloat()
         border.visibility = if (showBorder) View.VISIBLE else View.GONE

@@ -10,7 +10,7 @@ import org.junit.Test
 class PermissionRulesTest {
     private val none = Facts(
         fineLocation = false, backgroundLocation = false, notifications = false, homeSaved = false,
-        overlayDeclared = false, secureSettingsDeclared = false, secureSettingsGranted = false, gravitySensor = true
+        overlayDeclared = false, overlayGranted = false, secureSettingsDeclared = false, secureSettingsGranted = false, gravitySensor = true
     )
 
     private fun status(item: PermissionItem, f: Facts = none) = PermissionRules.status(item, f)
@@ -33,7 +33,8 @@ class PermissionRulesTest {
     fun undeclaredPermissionsAreShownAsNotSupported() {
         assertEquals(PermissionState.NOT_DECLARED, status(PermissionItem.OVERLAY))
         assertEquals(PermissionState.NOT_DECLARED, status(PermissionItem.GRAYSCALE))
-        assertEquals(PermissionState.NOT_CONNECTED, status(PermissionItem.OVERLAY, none.copy(overlayDeclared = true)))
+        assertEquals(PermissionState.NEEDED, status(PermissionItem.OVERLAY, none.copy(overlayDeclared = true)))
+        assertEquals(PermissionState.GRANTED, status(PermissionItem.OVERLAY, none.copy(overlayDeclared = true, overlayGranted = true)))
         assertEquals(PermissionState.RESEARCHER_GRANT, status(PermissionItem.GRAYSCALE, none.copy(secureSettingsDeclared = true)))
         assertEquals(
             PermissionState.GRANTED,

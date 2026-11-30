@@ -117,9 +117,10 @@ class MainActivity : Activity() {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
             backCallback = callback
         }
-        // 흑백을 켠 채 앱이 강제 종료됐을 때를 대비해 원래 색 보정 설정으로 되돌린다.
+        // 흑백을 켠 채 앱이 강제 종료됐을 때를 대비해 원래 색 보정 설정으로 되돌린다(새로 시작할 때만, 회전은 제외).
         // 우리가 켠 기록이 없거나 권한이 없으면 아무것도 하지 않는다.
-        SystemGrayscaleOutput(this).restore()
+        @Suppress("DEPRECATION")
+        if (lastNonConfigurationInstance == null) SystemGrayscaleOutput.shared(this).restore()
         screenFrame = FrameLayout(this)
         val rootFrame = FrameLayout(this).apply {
             addView(screenFrame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -129,7 +130,7 @@ class MainActivity : Activity() {
         val driver = retained.interventionDriver
             ?: InterventionDriver(appInterventionSource).also { retained.interventionDriver = it }
         intervention = InterventionHost(this, appInterventionSource, stores.candidates, store, filterTarget = rootFrame,
-            driver = driver)
+            driver = driver, phoneWide = true, keepPhoneEffects = { isChangingConfigurations })
         rootFrame.addView(intervention.layer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         setContentView(rootFrame)
         screens = AppScreens(this, store, permissions, stores.candidates, retained, routes, legacy, allowDevRoutes,

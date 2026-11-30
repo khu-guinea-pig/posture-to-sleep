@@ -1,5 +1,6 @@
 package com.example.posturetosleep.ui.intervention
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.Settings
@@ -10,8 +11,7 @@ import android.util.Log
  *
  * 필요 권한: `android.permission.WRITE_SECURE_SETTINGS`. 일반 앱은 받을 수 없고 PC에서 한 번 준다.
  *   adb shell pm grant <패키지> android.permission.WRITE_SECURE_SETTINGS
- * [통합 시] Manifest에 위 권한 선언이 필요하다(팀 합의). 선언·부여가 없으면 [isAvailable] = false이고
- * 아무것도 바꾸지 않는다.
+ * Manifest에 선언되어 있다(B, 팀 공유 사항). 부여가 없으면 [isAvailable] = false이고 아무것도 바꾸지 않는다.
  *
  * 시스템 설정이라 앱이 죽어도 남는다. 처음 켤 때 사용자의 원래 색 보정 값을 저장해 두고,
  * [restore](세션 종료·앱 시작)에서 되돌린다.
@@ -84,6 +84,15 @@ class SystemGrayscaleOutput(context: Context) : GrayscaleOutput {
     }
 
     companion object {
+        // 앱 컨텍스트만 들고 있어 Activity가 새지 않는다(프로세스 수명 객체).
+        @SuppressLint("StaticFieldLeak")
+        private var shared: SystemGrayscaleOutput? = null
+
+        /** 일반 개입 층이 쓰는 프로세스 단일 객체. 화면 회전 뒤에도 마지막 적용 상태를 기억해 설정을 다시 쓰지 않는다. */
+        @Synchronized
+        fun shared(context: Context): SystemGrayscaleOutput =
+            shared ?: SystemGrayscaleOutput(context.applicationContext).also { shared = it }
+
         private const val TAG = "SystemGrayscale"
         const val PERMISSION = "android.permission.WRITE_SECURE_SETTINGS"
         private const val SETTING_ENABLED = "accessibility_display_daltonizer_enabled"

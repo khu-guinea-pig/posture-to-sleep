@@ -36,6 +36,8 @@ object PermissionRules {
         val notifications: Boolean,
         val homeSaved: Boolean,
         val overlayDeclared: Boolean,
+        /** 참여자가 "다른 앱 위에 표시"를 허용했는지(`Settings.canDrawOverlays`). */
+        val overlayGranted: Boolean,
         val secureSettingsDeclared: Boolean,
         val secureSettingsGranted: Boolean,
         val gravitySensor: Boolean
@@ -46,8 +48,11 @@ object PermissionRules {
         PermissionItem.LOCATION -> if (f.fineLocation && f.backgroundLocation) PermissionState.GRANTED else PermissionState.NEEDED
         PermissionItem.HOME_LOCATION -> if (f.homeSaved) PermissionState.GRANTED else PermissionState.NEEDED
         PermissionItem.NOTIFICATIONS -> if (f.notifications) PermissionState.GRANTED else PermissionState.NEEDED
-        // 다른 앱 위 표시는 Manifest 선언과 화면 구현이 모두 없다. 선언이 생겨도 B 구현 전이라 "연결 전".
-        PermissionItem.OVERLAY -> if (f.overlayDeclared) PermissionState.NOT_CONNECTED else PermissionState.NOT_DECLARED
+        PermissionItem.OVERLAY -> when {
+            !f.overlayDeclared -> PermissionState.NOT_DECLARED
+            f.overlayGranted -> PermissionState.GRANTED
+            else -> PermissionState.NEEDED
+        }
         PermissionItem.GRAYSCALE -> when {
             !f.secureSettingsDeclared -> PermissionState.NOT_DECLARED // adb로도 부여할 수 없다
             f.secureSettingsGranted -> PermissionState.GRANTED
@@ -76,6 +81,8 @@ object PermissionRules {
  * 일반 경로의 권한 상태·요청. main Manifest에 선언된 권한만 요청하고 Manifest는 바꾸지 않는다.
  * - 위치: 정확한 위치 → 백그라운드 위치 순으로 요청(지오펜스 조건).
  * - 알림: Android 13 이상 `POST_NOTIFICATIONS`.
+ * - 다른 앱 위 표시: 시스템 설정 화면("다른 앱 위에 표시")을 연다. 돌아오면 상태를 다시 그린다.
+ * - 흑백: 앱이 요청할 수 없다(연구자가 PC로 부여). 상태만 보여 준다.
  * - 집 위치: 현재 위치를 한 번 읽어 main `LocalSettings.homeLocation`(반경 100m)에 저장하고 main 지오펜스를 다시 맞춘다.
  *   좌표는 기기 안에만 두고 화면·로그에 남기지 않는다.
  * 시스템 창의 결과는 Activity가 [notifyChanged]로 알려 준다.
@@ -116,6 +123,7 @@ class AndroidPermissions(
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 requestRuntime(Manifest.permission.POST_NOTIFICATIONS, REQ_NOTIFICATIONS)
         PermissionItem.HOME_LOCATION -> saveHomeHere()
+        PermissionItem.OVERLAY -> openOverlaySettings()
         else -> false
     }
 
@@ -125,10 +133,20 @@ class AndroidPermissions(
         notifications = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || granted(Manifest.permission.POST_NOTIFICATIONS),
         homeSaved = homeSavedHere || settings.current.homeLocation != null,
         overlayDeclared = Manifest.permission.SYSTEM_ALERT_WINDOW in declared,
+        overlayGranted = Settings.canDrawOverlays(app),
         secureSettingsDeclared = Manifest.permission.WRITE_SECURE_SETTINGS in declared,
         secureSettingsGranted = SystemGrayscaleOutput(app).isAvailable(),
         gravitySensor = app.getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_GRAVITY) != null
     )
+
+    private fun openOverlaySettings(): Boolean {
+        if (Manifest.permission.SYSTEM_ALERT_WINDOW !in declared) return false
+        toast("목록에서 이 앱을 찾아 '다른 앱 위에 표시'를 허용해 주세요.")
+        activity.startActivity(
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.fromParts("package", app.packageName, null))
+        )
+        return true
+    }
 
     private fun requestLocation(): Boolean {
         val step = PermissionRules.nextLocationStep(

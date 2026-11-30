@@ -25,6 +25,10 @@ import com.example.posturetosleep.ui.intervention.InterventionFrame
 import com.example.posturetosleep.ui.intervention.InterventionOverlayView
 import com.example.posturetosleep.ui.intervention.InterventionPresenter
 import com.example.posturetosleep.ui.intervention.InterventionRenderer
+import com.example.posturetosleep.ui.intervention.PreferSystemGrayscale
+import com.example.posturetosleep.ui.intervention.PreferSystemOverlay
+import com.example.posturetosleep.ui.intervention.SystemGrayscaleOutput
+import com.example.posturetosleep.ui.intervention.SystemOverlayWindow
 import com.example.posturetosleep.ui.intervention.Judgement
 import com.example.posturetosleep.ui.settings.BedtimeSettings
 import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
@@ -191,14 +195,28 @@ class InterventionHost(
      * 머리 방향이 이어지고 명령(Accept·TargetPostureHeld·StageChanged·Pause·Resume·CancelToday)을 다시 보내지 않는다.
      * driver와 source에는 View·Activity·Context를 넣지 않는다. 없으면 새로 만든다.
      */
-    driver: InterventionDriver = InterventionDriver(source)
+    driver: InterventionDriver = InterventionDriver(source),
+    /**
+     * true면 휴대폰 전체에 효과를 건다(권한이 있으면 다른 앱 위 창·휴대폰 기본 흑백, 없으면 앱 안 미리보기).
+     * 일반 개입 층만 true다. 개발자 시험은 앱 안 미리보기만 써서 실제 효과와 겹치지 않는다.
+     */
+    phoneWide: Boolean = false,
+    /** true를 돌려주는 동안(화면 회전 중) 떨어져도 휴대폰 전체 효과를 내리지 않는다(흑백 깜빡임 방지). */
+    private val keepPhoneEffects: () -> Boolean = { false }
 ) {
     val driver: InterventionDriver = driver
     /** 붙어 있는 동안만 도는 틱(떨어진 뒤 다시 예약되지 않음, 누수 수정). */
     private val ticker = SafeTicker(TICK_MS)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val overlayView = InterventionOverlayView(context, windowAlpha = 1f)
-    private val renderer = InterventionRenderer(InAppGrayscalePreview(filterTarget), overlayView)
+    private val renderer = if (phoneWide) {
+        InterventionRenderer(
+            PreferSystemGrayscale(SystemGrayscaleOutput.shared(context), InAppGrayscalePreview(filterTarget)),
+            PreferSystemOverlay(SystemOverlayWindow.get(context), overlayView)
+        )
+    } else {
+        InterventionRenderer(InAppGrayscalePreview(filterTarget), overlayView)
+    }
     private val sheet = ConfirmSheet(context, onAccept = { driver.accept() }, onDecline = { driver.decline() })
     private val screen = InterventionScreen(context,
         onPause = { driver.pause() }, onResume = { driver.resume() }, onCancelToday = { driver.cancelToday() },
@@ -222,7 +240,8 @@ class InterventionHost(
         override fun onDetachedFromWindow() {
             ticker.stop()
             scope.coroutineContext.cancelChildren() // 후보 조회 취소(결과가 떨어진 화면에 반영되지 않게)
-            release() // 효과 해제·3D 엔진 해제(새 화면이 새로 만든다)
+            // 효과 해제·3D 엔진 해제(새 화면이 새로 만든다). 회전 중에는 휴대폰 전체 효과를 그대로 두고 새 화면이 이어 그린다.
+            if (keepPhoneEffects()) removeGuide() else release()
             super.onDetachedFromWindow()
         }
     }.apply {
