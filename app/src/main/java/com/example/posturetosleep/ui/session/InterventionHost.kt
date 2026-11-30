@@ -78,7 +78,13 @@ class InterventionDriver(private val source: InterventionSource) {
             view = InterventionView.None
             return view
         }
-        if (!manualTarget) InterventionTarget.apply(presenter, st.session, candidates)
+        if (!manualTarget) {
+            // 일반 경로의 목표는 main `AppState.selectedTarget`(A가 저장한 값, INTERVENTION_STARTED의 target_candidate_id와 같다).
+            // 후보 조회 결과로 목표를 정하는 것은 selectedTarget을 주지 않는 개발자 시험 source만이다.
+            val selected = st.selectedTarget
+            if (selected != null) InterventionTarget.applySelected(presenter, st.session, selected)
+            else if (source.isTest) InterventionTarget.apply(presenter, st.session, candidates)
+        }
         presenter.onSession(st.session, st.sessionId, source.sessionTarget(), nowMono, nowWall)
         presenter.onScreen(source.screenOn(), nowMono)
         confirmation = if (st.session == SessionState.CONFIRMATION)
@@ -87,6 +93,7 @@ class InterventionDriver(private val source: InterventionSource) {
         val input = source.postureInput()
         lastJudgement = if (input != null && presenter.screenOn) presenter.onPosture(input, alertNowMs) else null
         if (input == null && extraDeviation != null && presenter.screenOn) presenter.onDeviation(extraDeviation, alertNowMs)
+        source.onJudgement(lastJudgement?.result?.equivalentDegrees, nowMono)
         if (st.session == SessionState.ACTIVE && source.hold() == HoldStatus.Completed) presenter.onHoldCompleted(nowMono, nowWall)
 
         val frame = presenter.frame(nowMono)

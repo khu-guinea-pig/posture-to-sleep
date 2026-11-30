@@ -1,6 +1,7 @@
 package com.example.posturetosleep.ui.intervention
 
 import com.example.posturetosleep.core.AppCommand
+import com.example.posturetosleep.core.GravityVector
 import com.example.posturetosleep.core.InterventionStage
 import com.example.posturetosleep.core.SessionState
 import com.example.posturetosleep.data.PostureCandidate
@@ -130,9 +131,13 @@ class InterventionPresenter(
      * 실제 흐름의 목표 설정: 선택한 후보의 대표 중력을 그대로 쓴다([TargetSource.CANDIDATE]).
      * 진행 중(목표 잠금)이면 바꾸지 않고 false.
      */
-    fun setCandidateTarget(candidate: PostureCandidate): Boolean {
-        if (!controller.setTarget(candidate.representativeGravity)) return false
-        judge.setCandidateTarget(candidate)
+    fun setCandidateTarget(candidate: PostureCandidate): Boolean =
+        setSelectedTarget(candidate.candidateId, candidate.representativeGravity)
+
+    /** 실제 흐름의 목표(main `AppState.selectedTarget`). 진행 중(목표 잠금)이면 바꾸지 않고 false. */
+    fun setSelectedTarget(candidateId: String, gravity: GravityVector): Boolean {
+        if (!controller.setTarget(gravity)) return false
+        judge.setTarget(candidateId, gravity)
         return true
     }
 

@@ -7,7 +7,10 @@ import com.example.posturetosleep.ui.intervention.PostureInput
 import com.example.posturetosleep.ui.settings.SleepWindows
 import java.time.ZonedDateTime
 
-/** A가 판정하는 30초 유지 상태. B는 이 값을 계산하지 않고 받아서 보여 주기만 한다(5단계 결정 1). */
+/**
+ * 30초 유지 상태. main 계약(`SessionMachine`·data-contract 7.1)은 B가 30초 유지를 판단해 `TargetPostureHeld`를 보내게
+ * 되어 있어, 일반 경로는 B의 [HoldTracker]가 계산한다. 개발자 시험은 가짜 A가 계산한다.
+ */
 sealed interface HoldStatus {
     /** A의 유지 판정 연결 전. 화면에는 숫자 없이 "유지 판정 연결 전". */
     data object NotConnected : HoldStatus
@@ -17,8 +20,8 @@ sealed interface HoldStatus {
     data object Completed : HoldStatus
 
     companion object {
-        /** [문서] 목표 자세 30초 유지. */
-        const val REQUIRED_MS = 30_000L
+        /** [문서] 목표 자세 30초 유지. main `SessionMachine`의 `TARGET_POSTURE_HOLD_MS`와 같은 값을 쓴다. */
+        const val REQUIRED_MS = com.example.posturetosleep.core.TARGET_POSTURE_HOLD_MS
     }
 }
 
@@ -39,6 +42,9 @@ interface InterventionSource {
     fun hold(): HoldStatus
     fun screenOn(): Boolean
     fun postureInput(): PostureInput?
+
+    /** 이번 틱의 판정값(20 = 경계, 판정이 없으면 null). 30초 유지를 직접 세는 source가 쓴다. */
+    fun onJudgement(equivalentDegrees: Double?, nowMono: Long) = Unit
 }
 
 /** 일반 사용자 경로의 지금 구현: A 연결 전. 상태가 없으므로 개입 화면이 뜨지 않고 명령도 보내지 않는다. */

@@ -75,10 +75,13 @@ class PostureJudge(private val thresholds: PostureThresholds = PostureThresholds
         private set
 
     /** 실제 흐름의 목표: 후보의 대표 중력을 그대로 쓴다. 머리 방향은 건드리지 않는다(수락·재개 때 고정). */
-    fun setCandidateTarget(candidate: PostureCandidate) {
-        target = candidate.representativeGravity
+    fun setCandidateTarget(candidate: PostureCandidate) = setTarget(candidate.candidateId, candidate.representativeGravity)
+
+    /** 실제 흐름의 목표(main `AppState.selectedTarget`): 후보 ID와 대표 중력. 머리 방향은 건드리지 않는다. */
+    fun setTarget(candidateId: String, gravity: GravityVector) {
+        target = gravity
         source = TargetSource.CANDIDATE
-        candidateId = candidate.candidateId
+        this.candidateId = candidateId
     }
 
     /**
