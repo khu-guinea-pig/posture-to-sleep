@@ -19,6 +19,7 @@ import android.widget.Toast
 import androidx.work.ExistingWorkPolicy
 import com.example.posturetosleep.core.ExperimentPhase
 import com.example.posturetosleep.data.local.AppDatabase
+import com.example.posturetosleep.notification.ConfirmationNotifier
 import com.example.posturetosleep.data.local.EventEntity
 import com.example.posturetosleep.data.local.HomeLocation
 import com.example.posturetosleep.data.local.LocalSettingsStore
@@ -131,7 +132,8 @@ class DebugActivity : Activity() {
                 SyncScheduler.syncNow(this, ExistingWorkPolicy.REPLACE)
                 toast("동기화를 예약했습니다(네트워크 연결 시 실행)")
             },
-            "측정 시작 120시간 전" to { setMeasurementStartedHoursAgo(120) }
+            "측정 시작 120시간 전" to { setMeasurementStartedHoursAgo(120) },
+            "확인 알림 시험" to { showConfirmationNotification() }
         ))
         root.addView(buttonRow(
             "알람 시험 2분/5분" to { startTempWindow(2, 5) },
@@ -175,6 +177,7 @@ class DebugActivity : Activity() {
     private fun handleIntent(intent: Intent) {
         if (intent.getBooleanExtra(EXTRA_START, false)) startCollecting()
         if (intent.getBooleanExtra(EXTRA_STOP, false)) CollectionService.stop(this)
+        if (intent.getBooleanExtra(EXTRA_CONFIRM_NOTIFICATION, false)) showConfirmationNotification()
         if (intent.getBooleanExtra(EXTRA_TEST_SETUP, false)) {
             scope.launch { DebugTestSetup.applyTestSettings(this@DebugActivity) }
         }
@@ -294,6 +297,11 @@ class DebugActivity : Activity() {
         scope.launch { geofence.sync() }
     }
 
+    /** 상태 머신을 거치지 않고 확인 알림(채널·문구·탭 시 앱 열림)만 시험한다. 앱이 보이는 중이어도 띄운다. */
+    private fun showConfirmationNotification() {
+        if (!ConfirmationNotifier(this).show()) toast("알림을 띄우지 못했습니다(앱 알림 또는 '개입 확인' 채널이 꺼져 있음)")
+    }
+
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 
     // ---- 화면 갱신 ----
@@ -386,6 +394,7 @@ class DebugActivity : Activity() {
             appendLine("  다음 종료: ${alarms.endAtMs?.let { alarmClock.format(Date(it)) } ?: "예약 없음"}")
             appendLine("  종류: ${if (alarms.startAtMs == null) "-" else if (alarms.exact) "정확" else "근사"}" +
                 "  (정확한 알람 허용: ${yesNo(ServiceAlarms.canScheduleExact(this@DebugActivity))})")
+            appendLine("확인 알림 가능: ${yesNo(ConfirmationNotifier(this@DebugActivity).canNotify())}  (앱 알림 허용 + 개입 확인 채널)")
             appendLine()
             appendLine("중력 x/y/z (m/s²)")
             appendLine(if (g == null) "  없음" else "  %.2f / %.2f / %.2f".format(g.x, g.y, g.z))
@@ -457,6 +466,7 @@ class DebugActivity : Activity() {
         private const val REQ_BACKGROUND = 3
         const val EXTRA_START = "start"
         const val EXTRA_STOP = "stop"
+        const val EXTRA_CONFIRM_NOTIFICATION = "confirm_notification"
         const val EXTRA_HOME = "home"
         const val EXTRA_TEST_SETUP = "test_setup"
         const val EXTRA_PHASE = "phase"
