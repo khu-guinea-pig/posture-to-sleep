@@ -27,6 +27,8 @@ import com.example.posturetosleep.data.PhaseSync
 import com.example.posturetosleep.data.local.AppDatabase
 import com.example.posturetosleep.data.local.createLocalSettingsStore
 import com.example.posturetosleep.location.GeofenceController
+import com.example.posturetosleep.notification.ConfirmationNotificationController
+import com.example.posturetosleep.notification.ConfirmationNotifier
 import com.example.posturetosleep.recording.GateDecision
 import com.example.posturetosleep.recording.RecorderSettings
 import com.example.posturetosleep.recording.RoomEventSink
@@ -67,6 +69,8 @@ class CollectionService : Service() {
     private var hub: SensorHub? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var locationModeReceiver: BroadcastReceiver? = null
+    private val confirmationNotifier by lazy { ConfirmationNotifier(this) }
+    private val confirmationNotifications by lazy { ConfirmationNotificationController(confirmationNotifier) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -144,6 +148,8 @@ class CollectionService : Service() {
                 core.state.map { it.toSessionInfo() }.distinctUntilChanged()
                     .collect { DeviceInputs.session.value = it }
             }
+            // 확인 상태인데 앱이 백그라운드이면 알림으로 알린다(로직은 notification 패키지)
+            confirmationNotifications.start(this, core.state.map { it.session }.distinctUntilChanged())
 
             while (isActive) {
                 val tickAt = SystemClock.elapsedRealtime()
@@ -297,6 +303,7 @@ class CollectionService : Service() {
         locationModeReceiver?.let { unregisterReceiver(it) }
         locationModeReceiver = null
         scope.cancel()
+        confirmationNotifier.cancel()
         hub?.stop()
         hub = null
         wakeLock?.takeIf { it.isHeld }?.release()

@@ -1,4 +1,8 @@
 <resources>
     <string name="app_name">Posture to Sleep</string>
     <string name="setup_message">앱 구조와 인터페이스 준비 중</string>
+    <!-- 개입 확인 알림(백그라운드일 때 확인 화면으로 안내). 문구는 B가 바꿀 수 있다 -->
+    <string name="confirmation_channel_name">개입 확인</string>
+    <string name="confirmation_notification_title">자세 가이드를 시작할까요?</string>
+    <string name="confirmation_notification_text">눌러서 확인해 주세요</string>
 </resources>
