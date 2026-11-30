@@ -5,6 +5,7 @@ import com.example.posturetosleep.data.ApiNotConfiguredException
 import com.example.posturetosleep.data.NetworkException
 import com.example.posturetosleep.data.SensorSampleUpload
 import com.example.posturetosleep.data.local.EventType
+import com.example.posturetosleep.data.local.LocalSettings
 import com.example.posturetosleep.data.local.SyncStatus
 import com.example.posturetosleep.data.sync.SyncEngine.Companion.toUpload
 import java.io.IOException
@@ -23,12 +24,14 @@ class SyncEngineTest {
     private val api = FakeApi()
     private val store = FakeStore()
     private var now: Instant = Instant.parse("2026-11-21T03:00:00Z")
+    private var settings = LocalSettings(participantId = "p1")
     private var configured = true
     private var idCounter = 0
 
     private fun engine() = SyncEngine(
         api = api,
         store = store,
+        settings = { settings },
         isConfigured = { configured },
         now = { now },
         zone = { ZoneId.of("Asia/Seoul") },

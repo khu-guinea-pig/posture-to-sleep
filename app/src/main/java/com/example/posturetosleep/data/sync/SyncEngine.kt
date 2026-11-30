@@ -9,8 +9,10 @@ import com.example.posturetosleep.data.InterventionEventUpload
 import com.example.posturetosleep.data.NetworkException
 import com.example.posturetosleep.data.ResponseFormatException
 import com.example.posturetosleep.data.SensorSampleUpload
+import com.example.posturetosleep.data.CollectionPhase
 import com.example.posturetosleep.data.local.EventEntity
 import com.example.posturetosleep.data.local.EventType
+import com.example.posturetosleep.data.local.LocalSettings
 import com.example.posturetosleep.data.local.SensorSampleEntity
 import com.example.posturetosleep.data.local.SyncStatus
 import com.example.posturetosleep.data.local.UtcTime
@@ -38,7 +40,9 @@ enum class SyncOutcome { DONE, NOT_CONFIGURED, FAILED }
 /**
  * 로컬에 쌓인 샘플·이벤트를 서버로 올린다. WorkManager와 분리해 JVM에서 시험할 수 있게 만든 본체다.
  *
- * 한 번 실행하면 `PENDING` 샘플을 100개씩 올리고, 이어서 `PENDING` 이벤트를 같은 방식으로 올린다.
+ * 한 번 실행하면 `PENDING` 샘플을 100개씩 올리고, 샘플이 모두 확인됐으면 `MEASUREMENT_UPLOAD_COMPLETED`를
+ * 만들 조건인지 [MeasurementCompletion]으로 판정해 로컬에 만들고, 이어서 `PENDING` 이벤트를 같은 방식으로
+ * 올린다. 완료 이벤트는 반드시 샘플 확인 뒤에만 만들어진다.
  *
  * 배치마다: 응답에 든 UUID는 `SYNCED`, 빠진 UUID는 조회해 `received_at`을 뺀 내용이 같으면 `SYNCED`, 다르면
  * `CONFLICT`(원본 보존, 재전송 안 함)로 둔다. 실패(4xx·5xx·네트워크)는 배치 전체가 적재되지 않은 것으로 보고
@@ -51,6 +55,8 @@ enum class SyncOutcome { DONE, NOT_CONFIGURED, FAILED }
 class SyncEngine(
     private val api: ExperimentApi,
     private val store: SyncStore,
+    /** 현재 로컬 설정(참여자 ID, 측정 시작 시각). 완료 이벤트 판정에 쓴다. */
+    private val settings: suspend () -> LocalSettings = { LocalSettings() },
     private val isConfigured: () -> Boolean = { true },
     private val now: () -> Instant = Instant::now,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
@@ -62,6 +68,7 @@ class SyncEngine(
         if (!isConfigured()) return@withLock SyncOutcome.NOT_CONFIGURED
         try {
             uploadAll(samples)?.let { return@withLock it }
+            createCompletionEventIfDue() // 샘플이 모두 확인된 뒤에만, 이벤트 업로드보다 먼저(같은 실행에 올라가게)
             uploadAll(events)?.let { return@withLock it }
             SyncOutcome.DONE
         } catch (e: ApiNotConfiguredException) {
@@ -162,6 +169,41 @@ class SyncEngine(
         is NetworkException -> if (e.isTimeout) "NETWORK_TIMEOUT" else "NETWORK_ERROR"
         is ResponseFormatException -> "RESPONSE_FORMAT"
         else -> "UNKNOWN"
+    }
+
+    // ---- MEASUREMENT_UPLOAD_COMPLETED ----
+
+    private suspend fun createCompletionEventIfDue() {
+        val current = settings()
+        val participantId = current.participantId ?: return
+        val started = current.measurementStartedAt?.let { runCatching { UtcTime.parse(it) }.getOrNull() }
+        val decision = MeasurementCompletion.decide(
+            MeasurementCompletion.Input(
+                measurementStartedAt = started,
+                now = now(),
+                measuringPending = store.countSamples(participantId, SyncStatus.PENDING, CollectionPhase.MEASURING),
+                conflicts = store.countSamples(SyncStatus.CONFLICT) + store.countEvents(SyncStatus.CONFLICT),
+                alreadyCreated = store.countEventsOfType(participantId, EventType.MEASUREMENT_UPLOAD_COMPLETED) > 0
+            )
+        )
+        if (decision == MeasurementCompletion.Decision.NO_START_TIME) {
+            log("측정 완료 이벤트를 만들 수 없음: measurementStartedAt 없음")
+        }
+        if (decision != MeasurementCompletion.Decision.CREATE) return
+        store.addEvent(
+            EventEntity(
+                eventId = newId(),
+                participantId = participantId,
+                sessionId = null,
+                eventType = EventType.MEASUREMENT_UPLOAD_COMPLETED,
+                occurredAt = UtcTime.format(now()),
+                payloadJson = buildJsonObject {
+                    put("measurement_started_at", UtcTime.format(started!!))
+                    put("measurement_ended_at", UtcTime.format(MeasurementCompletion.endOf(started)))
+                }.toString()
+            )
+        )
+        log("MEASUREMENT_UPLOAD_COMPLETED 이벤트 생성")
     }
 
     // ---- 샘플·이벤트별 연결 ----

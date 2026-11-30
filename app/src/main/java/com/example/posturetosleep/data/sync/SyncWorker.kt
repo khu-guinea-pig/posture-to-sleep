@@ -15,7 +15,9 @@ import androidx.work.WorkerParameters
 import com.example.posturetosleep.data.SupabaseConfig
 import com.example.posturetosleep.data.SupabaseExperimentApi
 import com.example.posturetosleep.data.local.AppDatabase
+import com.example.posturetosleep.data.local.createLocalSettingsStore
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.first
 
 /**
  * 로컬 샘플·이벤트를 서버로 올리는 작업. 실제 일은 [SyncEngine]이 하고, 여기서는 의존성을 연결하고 결과를
@@ -31,6 +33,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val engine = SyncEngine(
             api = SupabaseExperimentApi(config),
             store = RoomSyncStore(db.sensorSampleDao(), db.eventDao()),
+            settings = { createLocalSettingsStore(applicationContext).settings.first() },
             isConfigured = { config.isConfigured },
             log = { Log.i(TAG, it) }
         )
