@@ -176,13 +176,15 @@ internal object SessionMachine {
 
     private fun stageChanged(s: MachineState, command: AppCommand.StageChanged): Transition? {
         if (s.session != SessionState.ACTIVE) return null
-        if (command.from != s.stage || command.to == command.from) return null
+        // B는 목표 안/밖이 바뀔 때마다 to만 정해 보낸다. from은 B가 A의 단계를 몰라 틀릴 수 있으므로
+        // 검사하지 않고, 기록에는 A가 들고 있던 단계를 쓴다. 이미 그 단계면 중복이라 무시한다.
+        if (command.to == s.stage) return null
         return Transition(
             state = s.copy(stage = command.to),
             events = listOf(
                 NewEvent(
                     EventType.INTERVENTION_STAGE_CHANGED, s.sessionId,
-                    payload("from_stage" to command.from.name, "to_stage" to command.to.name)
+                    payload("from_stage" to s.stage.name, "to_stage" to command.to.name)
                 )
             )
         )

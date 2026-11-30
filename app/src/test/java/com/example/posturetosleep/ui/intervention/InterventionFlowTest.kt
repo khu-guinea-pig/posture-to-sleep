@@ -2,6 +2,7 @@ package com.example.posturetosleep.ui.intervention
 
 import com.example.posturetosleep.core.AppCommand
 import com.example.posturetosleep.core.GravityVector
+import com.example.posturetosleep.core.InterventionStage
 import com.example.posturetosleep.core.SessionState
 import com.example.posturetosleep.ui.settings.BedtimeSettings
 import com.example.posturetosleep.ui.settings.SleepWindows
@@ -68,7 +69,7 @@ class InterventionFlowTest {
         return t
     }
 
-    @Test fun zoneSwitchesBackAndForthWithoutCommands() {
+    @Test fun zoneSwitchesBackAndForthAndSendsStageChanges() {
         val sent = mutableListOf<AppCommand>()
         val p = activePresenter(sent, nowWall = kst(11, 30, 23, 45))
         assertNull(p.frame(0).effect.zone) // 처음 10초는 판단 전(효과 없음)
@@ -78,7 +79,9 @@ class InterventionFlowTest {
         assertTrue(p.frame(t).effect.grayscale)
         t = p.feed(tilt(0.0), t, 12)
         assertTrue(p.frame(t).effect.cornerMask)
-        assertTrue(sent.isEmpty()) // [보류] 영역 전환 기록 없음, 30초 유지 명령 없음
+        // 처음 판단(→ WITHIN)부터 전환마다 to만 맞춰 보낸다. 30초 유지 명령은 [보류]라 없다.
+        assertEquals(listOf(InterventionStage.OBSCURING, InterventionStage.GUIDING, InterventionStage.OBSCURING),
+            sent.map { (it as AppCommand.StageChanged).to })
     }
 
     @Test fun displayRotationDoesNotChangeZoneAngle() {
@@ -181,7 +184,12 @@ class InterventionFlowTest {
         assertNull(f.zone)                                               // 재개: 다시 10초 수집 후 판단
         assertEquals(0, f.samples)
         assertEquals(kst(12, 1, 0, 10), p.sessionTarget)
-        assertEquals(listOf(AppCommand.Pause, AppCommand.Resume), sent)
+        assertEquals(listOf(AppCommand.Pause, AppCommand.Resume), sent.filterNot { it is AppCommand.StageChanged })
+        // 재개 뒤 다시 판단하면 그 영역의 단계를 또 보낸다(A가 이미 그 단계면 무시).
+        val r = p.feed(tilt(0.0), 8 * min, 11)
+        assertTrue(p.frame(r).effect.cornerMask)
+        assertEquals(listOf(InterventionStage.OBSCURING, InterventionStage.OBSCURING),
+            sent.filterIsInstance<AppCommand.StageChanged>().map { it.to })
     }
 
     @Test fun screenOffDoesNotSendPause() {

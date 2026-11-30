@@ -70,7 +70,7 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 | CONFIRMATION\_RESPONDED | 시작 수락·거절 | `response`: `ACCEPT` / `DECLINE` | 거절 시`session_id = NULL`, 수락 시 생성된 `session_id` |
 | INTERVENTION\_STARTED | 참여자가 수락하여 개입 시작 | `target_candidate_id`: UUID | 수락으로 시작한 세션에 기록 |
 | TARGET\_POSTURE\_HELD | 목표 자세를 30초 유지 | `held_duration_ms`: 30000 이상 정수 | 자세 유지 판정 시각을`occurred_at`에 기록 |
-| INTERVENTION\_STAGE\_CHANGED | 개입 단계 변화 | `from_stage`, `to_stage`: `GUIDING` / `OBSCURING` | `GUIDING` → `OBSCURING`이 화면 가림 시작을 나타냄 |
+| INTERVENTION\_STAGE\_CHANGED | 개입 중 목표 자세 안/밖 전환(양방향) | `from_stage`, `to_stage`: `GUIDING` / `OBSCURING` | `GUIDING` = 목표 밖(흑백·안내), `OBSCURING` = 목표 안(모서리 가림). `from_stage`는 A가 기록한 직전 단계 |
 | INTERVENTION\_PAUSED | 참여자가 일시정지 | `{}` | 수집·화면 효과·30초·30분 타이머 중단 |
 | INTERVENTION\_RESUMED | 일시정지 해제 | `{}` | 같은 세션에서 재평가하고 타이머·가림 진행률 초기화 |
 | INTERVENTION\_CANCELLED\_TODAY | 당일 개입·센서 수집 취소 | `{}` | 같은 세션에`SESSION_ENDED`도 기록 |
@@ -108,7 +108,7 @@ Android 로컬 저장에는 Room을, 기본 서버 적재 경로에는 Supabase 
 | `Pause` / `Resume` | `INTERVENTION_PAUSED` / `INTERVENTION_RESUMED` 기록. 지속 시간·가림 진행의 중단과 초기화는 [세션 상태](architecture.md#52-세션-상태-android)를 따른다. |
 | `CancelToday` | 같은 세션에 `INTERVENTION_CANCELLED_TODAY`와 `SESSION_ENDED(CANCELLED_TODAY)` 기록; 화면 효과 해제 |
 | `TargetPostureHeld` | `TARGET_POSTURE_HELD` 기록, 화면 가림 시작 |
-| `StageChanged` | `INTERVENTION_STAGE_CHANGED` 기록. `GUIDING` → `OBSCURING`이 화면 가림 시작을 나타냄 |
+| `StageChanged` | `INTERVENTION_STAGE_CHANGED` 기록. B는 목표 안/밖이 정해지거나 바뀔 때 보낸다. A는 `from`을 검사하지 않고 현재 단계와 `to`가 같으면 무시한다 |
 | `CandidateSelected` | 후보 ID와 대표 X/Y/Z를 로컬에 저장하고 `selectedTarget` 갱신. 후보 선택 RPC 성공 후 `isExplicit = true`로 보내며 `POSTURE_SELECTED`를 기록한다. 선택하지 않아 기본 후보를 쓸 때는 `isExplicit = false`로 보내며 저장만 하고 이벤트는 기록하지 않는다. 이미 명시 선택이 있으면 기본 후보로 덮어쓰지 않는다. |
 
 ### 7.2 Android ↔ Supabase HTTP
