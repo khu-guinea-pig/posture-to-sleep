@@ -14,12 +14,13 @@ import com.example.posturetosleep.core.SessionState
 import com.example.posturetosleep.ui.candidate.CandidateLoad
 import com.example.posturetosleep.ui.candidate.CandidateRepository
 import com.example.posturetosleep.ui.guide.GuideConfig
-import com.example.posturetosleep.ui.intervention.AlertLevel
 import com.example.posturetosleep.ui.guide.GuideInput
 import com.example.posturetosleep.ui.guide.GuideOrientationTracker
 import com.example.posturetosleep.ui.guide.PostureGuideView
 import com.example.posturetosleep.ui.guide.render
+import com.example.posturetosleep.ui.intervention.BlurCornerWindows
 import com.example.posturetosleep.ui.intervention.ConfirmationContent
+import com.example.posturetosleep.ui.intervention.DevPhoneEffectTest
 import com.example.posturetosleep.ui.intervention.EffectState
 import com.example.posturetosleep.ui.intervention.GrayscaleOutput
 import com.example.posturetosleep.ui.intervention.GrayscaleRequest
@@ -27,6 +28,7 @@ import com.example.posturetosleep.ui.intervention.InterventionFrame
 import com.example.posturetosleep.ui.intervention.InterventionOverlayView
 import com.example.posturetosleep.ui.intervention.InterventionPresenter
 import com.example.posturetosleep.ui.intervention.InterventionRenderer
+import com.example.posturetosleep.ui.intervention.MaskSettings
 import com.example.posturetosleep.ui.intervention.PreferSystemGrayscale
 import com.example.posturetosleep.ui.intervention.PreferSystemOverlay
 import com.example.posturetosleep.ui.intervention.SystemGrayscaleOutput
@@ -48,8 +50,8 @@ import java.time.ZonedDateTime
  *
  * - state()가 null이면 아무것도 하지 않는다: 화면 None, 명령·기록 없음.
  * - ACTIVE·sessionId는 source가 발행한 값만 쓴다. 버튼은 명령 하나만 보내고 상태를 직접 바꾸지 않는다.
- * - 목표는 main `AppState.selectedTarget`(개발자 시험만 후보 조회 결과). 30초 유지는 source의 [HoldStatus.Completed]를 보고
- *   presenter에 넘긴다(TargetPostureHeld → StageChanged, 세션당 한 번).
+ * - 목표는 main `AppState.selectedTarget`(개발자 시험만 후보 조회 결과).
+ * - 11-30: 목표 자세 안/밖(15°·10초 윈도우)에 따라 흑백+3D 안내 ↔ 컬러+모서리 가림을 계속 오간다. 30초 유지 조건은 없다.
  */
 class InterventionDriver(private val source: InterventionSource) {
     /** 기존 presenter를 그대로 쓴다. 명령은 연결된 source로만 보낸다. */
@@ -72,10 +74,10 @@ class InterventionDriver(private val source: InterventionSource) {
     private var confirmation: ConfirmationContent? = null
 
     /**
-     * @param alertNowMs 단계 알림 지연(0.5초)을 재는 실제 단조 시계. 시험 시계를 멈춰도 알림이 바뀌게 한다(기존 시험 화면과 같음).
-     * @param extraDeviation [개발자 시험] 슬라이더 판정값. 자세 입력이 없을 때만 쓴다.
+     * @param zoneNowMs 10초 윈도우·영역 전환을 재는 실제 단조 시계. 시험 시계를 멈춰도 판정이 이어지게 한다.
+     * @param extraAngle [개발자 시험] 슬라이더 각도(°). 자세 입력이 없을 때만 쓴다.
      */
-    fun step(nowMono: Long, nowWall: ZonedDateTime, alertNowMs: Long, settings: BedtimeSettings, extraDeviation: Double? = null): InterventionView {
+    fun step(nowMono: Long, nowWall: ZonedDateTime, zoneNowMs: Long, settings: BedtimeSettings, extraAngle: Double? = null): InterventionView {
         val st = source.state()
         lastState = st
         if (st == null) {
@@ -98,10 +100,10 @@ class InterventionDriver(private val source: InterventionSource) {
             confirmation ?: ConfirmationContent.build(SleepWindows.current(settings, nowWall), nowWall) else null
 
         val input = source.postureInput()
-        lastJudgement = if (input != null && presenter.screenOn) presenter.onPosture(input, alertNowMs) else null
-        if (input == null && extraDeviation != null && presenter.screenOn) presenter.onDeviation(extraDeviation, alertNowMs)
-        source.onJudgement(lastJudgement?.result?.equivalentDegrees, nowMono)
-        if (st.session == SessionState.ACTIVE && source.hold() == HoldStatus.Completed) presenter.onHoldCompleted(nowMono, nowWall)
+        lastJudgement = if (input != null && presenter.screenOn) presenter.onPosture(input, zoneNowMs) else null
+        if (input == null && presenter.screenOn) {
+            if (extraAngle != null) presenter.onAngle(extraAngle, zoneNowMs) else presenter.onNoPosture(zoneNowMs)
+        }
 
         val frame = presenter.frame(nowMono)
         lastFrame = frame
@@ -111,7 +113,6 @@ class InterventionDriver(private val source: InterventionSource) {
             effect = frame.effect,
             appliedSaturation = appliedSaturation(frame.effect),
             sessionTarget = presenter.sessionTarget,
-            hold = source.hold(),
             hasTarget = presenter.controller.target != null,
             now = nowWall,
             confirmation = confirmation,
@@ -146,7 +147,7 @@ class InterventionDriver(private val source: InterventionSource) {
         const val PREVIEW_SUPPORTS_GRADUAL = false
 
         fun appliedSaturation(effect: EffectState): Double =
-            GrayscaleRequest.from(effect, effect.level).targetSaturation(PREVIEW_SUPPORTS_GRADUAL)
+            GrayscaleRequest.from(effect).targetSaturation(PREVIEW_SUPPORTS_GRADUAL)
     }
 }
 
@@ -176,11 +177,13 @@ class InAppGrayscalePreview(private val target: View) : GrayscaleOutput {
 }
 
 /**
- * 개입 화면 층(5단계). 앱 화면 위에 겹쳐 놓는 [layer]에 확인 시트·개입 화면·테두리/가림 미리보기를 담는다.
+ * 개입 화면 층(5단계). 앱 화면 위에 겹쳐 놓는 [layer]에 확인 시트·개입 화면·모서리 가림 미리보기를 담는다.
  * - 일반 사용자 경로: [AppCoreInterventionSource](main `AppCore`). 세션이 IDLE이면 아무것도 띄우지 않는다.
  * - 개발자 시험: 같은 부품을 시험 source로 쓴다([com.example.posturetosleep.ui.session.dev.DevInterventionScreen]).
  * - 3D 안내는 [PostureGuideView] 하나. 판정([Judgement.current]/[Judgement.target])과 같은 좌표를 [GuideInput]으로 넘긴다.
- * - 흑백은 [filterTarget]에 앱 안 미리보기로 건다. 테두리·가림은 [InterventionOverlayView](앱 안).
+ * - 흑백은 [filterTarget]에 앱 안 미리보기로 건다. 모서리 가림은 [InterventionOverlayView](앱 안).
+ * - 휴대폰 전체 출력(phoneWide)은 개발자 모드의 다른 앱 위 시험([DevPhoneEffectTest])이 켜져 있는 동안 건드리지 않는다.
+ *   실제 세션(ACTIVE·PAUSED)이 시작되면 그 시험을 먼저 끈다.
  * 화면 회전: driver를 [com.example.posturetosleep.ui.main.RetainedUiState]로 넘겨 같은 객체를 다시 쓴다.
  */
 class InterventionHost(
@@ -204,7 +207,9 @@ class InterventionHost(
      */
     phoneWide: Boolean = false,
     /** true를 돌려주는 동안(화면 회전 중) 떨어져도 휴대폰 전체 효과를 내리지 않는다(흑백 깜빡임 방지). */
-    private val keepPhoneEffects: () -> Boolean = { false }
+    private val keepPhoneEffects: () -> Boolean = { false },
+    /** 목표 안 상태의 가림. 실제 개입은 고정값([MaskSettings.REAL_INTERVENTION]), 개발자 시험은 시험 설정. */
+    mask: () -> MaskSettings = { MaskSettings.REAL_INTERVENTION }
 ) {
     val driver: InterventionDriver = driver
     /** 붙어 있는 동안만 도는 틱(떨어진 뒤 다시 예약되지 않음, 누수 수정). */
@@ -213,13 +218,15 @@ class InterventionHost(
     private val overlayView = InterventionOverlayView(context, windowAlpha = 1f)
     /** 휴대폰 전체 출력일 때 다른 앱 위 창(흑백 단계 3D 안내를 이 창에 띄운다). */
     private val phoneOverlay: SystemOverlayWindow? = if (phoneWide) SystemOverlayWindow.get(context) else null
+    private val phoneWide = phoneWide
     private val renderer = if (phoneWide) {
         InterventionRenderer(
             PreferSystemGrayscale(SystemGrayscaleOutput.shared(context), InAppGrayscalePreview(filterTarget)),
-            PreferSystemOverlay(phoneOverlay!!, overlayView)
+            PreferSystemOverlay(phoneOverlay!!, BlurCornerWindows.get(context), overlayView),
+            mask
         )
     } else {
-        InterventionRenderer(InAppGrayscalePreview(filterTarget), overlayView)
+        InterventionRenderer(InAppGrayscalePreview(filterTarget), overlayView, mask)
     }
     private val sheet = ConfirmSheet(context, onAccept = { driver.accept() }, onDecline = { driver.decline() })
     private val screen = InterventionScreen(context,
@@ -230,8 +237,8 @@ class InterventionHost(
     private val orientation = GuideOrientationTracker()
     private var guide: PostureGuideView? = null
     /**
-     * 흑백 단계 3D 안내(시험 앱과 같은 동작). 개입 화면 카드의 안내가 보이지 않을 때(개입 화면을 내렸거나 다른 앱을
-     * 쓰는 중) 흑백 단계가 되면 화면 위에 띄우고, 흑백이 꺼지면 서서히 내린다. 다른 앱 위 창을 쓸 수 있으면 그 창에,
+     * 3D 자세 안내 팝업(목표 밖 상태). 개입 화면 카드의 안내가 보이지 않을 때(개입 화면을 내렸거나 다른 앱을
+     * 쓰는 중) 목표 밖이 되면 화면 위에 띄우고, 목표 안으로 들어오면 서서히 내린다. 다른 앱 위 창을 쓸 수 있으면 그 창에,
      * 아니면 이 층([layer]) 맨 위에 띄운다. 터치는 받지 않는다.
      */
     private var alertGuide: PostureGuideView? = null
@@ -241,8 +248,8 @@ class InterventionHost(
     private var lastSession: SessionState? = null
     /** [개발자 시험] 개입 화면을 내려 아래 앱 화면(흑백·가림 미리보기)을 본다. */
     var screenCollapsed = false
-    /** [개발자 시험] 슬라이더 판정값. */
-    var extraDeviation: (() -> Double?)? = null
+    /** [개발자 시험] 슬라이더 각도(°). */
+    var extraAngle: (() -> Double?)? = null
 
     val layer: FrameLayout = object : FrameLayout(context) {
         override fun onAttachedToWindow() {
@@ -265,7 +272,7 @@ class InterventionHost(
 
     fun tick() {
         val settings = settingsStore.load()
-        val v = driver.step(clock.mono(), clock.wall(), SystemClock.elapsedRealtime(), settings, extraDeviation?.invoke())
+        val v = driver.step(clock.mono(), clock.wall(), SystemClock.elapsedRealtime(), settings, extraAngle?.invoke())
         val st = driver.lastState
         if (st == null) {
             // 상태 없음: 아무것도 띄우지 않고 후보도 조회하지 않는다.
@@ -274,8 +281,15 @@ class InterventionHost(
         }
         if (st.session == SessionState.IDLE && lastSession != SessionState.IDLE) loadCandidates()
         lastSession = st.session
-        driver.lastFrame?.let { renderer.render(it.effect); effectsShown = true }
-        val alertWanted = wantsAlertGuide(v)
+        val inSession = st.session == SessionState.ACTIVE || st.session == SessionState.PAUSED
+        // 개발자 모드의 다른 앱 위 시험이 켜져 있으면: 실제 세션이 있으면 시험을 끄고, 없으면 휴대폰 전체 효과를 건드리지 않는다.
+        if (phoneWide && DevPhoneEffectTest.active && inSession) DevPhoneEffectTest.stop("실제 개입 세션 시작")
+        val phoneBusy = phoneWide && DevPhoneEffectTest.active
+        val alertWanted = !phoneBusy && wantsAlertGuide(v)
+        if (!phoneBusy) driver.lastFrame?.let {
+            renderer.render(it.effect, keepOverlayWindow = alertWanted)
+            effectsShown = true
+        }
         if (alertWanted) showAlertGuide() else hideAlertGuide()
         when (v) {
             InterventionView.None -> { sheet.hide(); showScreen(false); removeGuide() }
@@ -314,19 +328,19 @@ class InterventionHost(
         else -> false
     }
 
-    /** 효과를 모두 내리고 3D 엔진을 해제한다. */
+    /** 효과를 모두 내리고 3D 엔진을 해제한다. 개발자 모드의 다른 앱 위 시험 중이면 휴대폰 전체 효과는 그 시험에 맡긴다. */
     fun release() {
-        renderer.release()
+        if (!(phoneWide && DevPhoneEffectTest.active)) renderer.release()
         effectsShown = false
         removeGuide()
         removeAlertGuide()
     }
 
-    /** 흑백 단계이고 개입 중(1단계 유도·2단계 가림)인데 개입 화면 카드의 안내가 보이지 않으면 true. */
+    /** 목표 밖(흑백) 상태로 개입 중인데 개입 화면 카드의 안내가 보이지 않으면 true(3D 자세 안내 팝업). */
     private fun wantsAlertGuide(v: InterventionView): Boolean {
         val effect = driver.lastFrame?.effect ?: return false
         if (v !is InterventionView.Running || v.paused || !v.showGuide) return false
-        if (!effect.effectsOn || effect.level != AlertLevel.GRAYSCALE) return false
+        if (!effect.grayscale) return false
         val cardVisible = screen.root.visibility == View.VISIBLE && layer.hasWindowFocus()
         return !cardVisible
     }

@@ -7,7 +7,7 @@ import com.example.posturetosleep.core.BedState
 import com.example.posturetosleep.core.ExperimentPhase
 import com.example.posturetosleep.core.GravityVector
 import com.example.posturetosleep.core.HomeState
-import com.example.posturetosleep.core.InterventionStage
+import com.example.posturetosleep.ui.intervention.PostureZone
 import com.example.posturetosleep.core.SessionState
 import com.example.posturetosleep.core.TargetPosture
 import com.example.posturetosleep.ui.intervention.InterventionPresenter
@@ -81,27 +81,6 @@ class AppCoreInterventionSourceTest {
     }
 
     @Test
-    fun holdIsCountedFromJudgementsWhileActive() {
-        val core = StateCore(state(SessionState.ACTIVE, "s1"))
-        val s = source(core)
-        var t = 0L
-        while (t <= 30_000) {
-            s.onJudgement(5.0, t)
-            t += 200
-        }
-        assertEquals(HoldStatus.Completed, s.hold())
-    }
-
-    @Test
-    fun screenOffBlocksHold() {
-        val core = StateCore(state(SessionState.ACTIVE, "s1"))
-        val s = source(core, screenOn = false)
-        s.onJudgement(5.0, 0)
-        s.onJudgement(5.0, 200)
-        assertEquals(HoldStatus.Progress(0), s.hold())
-    }
-
-    @Test
     fun dispatchForwardsToAppCore() {
         val core = StateCore(state(SessionState.CONFIRMATION))
         source(core).dispatch(AppCommand.AcceptIntervention)
@@ -109,7 +88,7 @@ class AppCoreInterventionSourceTest {
     }
 
     @Test
-    fun driverUsesSelectedTargetScaledAndSendsHeldThenStageChangedOnce() {
+    fun driverUsesSelectedTargetScaledAndSwitchesToCornerMaskWithoutCommands() {
         val core = StateCore(state(SessionState.IDLE))
         val s = source(core)
         val driver = InterventionDriver(s)
@@ -121,19 +100,16 @@ class AppCoreInterventionSourceTest {
         assertEquals(-9.81, g!!.z, 1e-9) // 단위 벡터를 판정용 크기로
         assertEquals(target.candidateId, driver.presenter.judge.candidateId)
 
-        core.flow.value = state(SessionState.ACTIVE, "s1", GravityVector(0.0, 0.0, -9.81))
-        while (mono <= 31_000) {
+        while (mono <= 12_000) {
+            // A는 1초마다 새 중력 값을 발행한다(같은 값이면 새 샘플로 세지 않는다).
+            if (mono % 1_000 == 0L) core.flow.value = state(SessionState.ACTIVE, "s1", GravityVector(0.0, 0.001 * (mono / 1_000), -9.81))
             driver.step(mono, now.plusNanos(mono * 1_000_000), mono, schedule)
             mono += 200
         }
-        assertEquals(
-            listOf<AppCommand>(
-                AppCommand.TargetPostureHeld,
-                AppCommand.StageChanged(InterventionStage.GUIDING, InterventionStage.OBSCURING)
-            ),
-            core.commands
-        )
-        assertEquals(InterventionStage.OBSCURING, driver.lastFrame?.effect?.stage)
+        // 11-30: 목표 안이면 컬러 + 모서리 가림. 30초 유지·단계 변경 명령은 보내지 않는다(기록 방식 보류).
+        assertTrue(core.commands.isEmpty())
+        assertEquals(PostureZone.WITHIN, driver.lastFrame?.effect?.zone)
+        assertTrue(driver.lastFrame!!.effect.cornerMask)
     }
 
     @Test

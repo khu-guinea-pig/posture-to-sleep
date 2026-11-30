@@ -11,7 +11,7 @@ package com.example.posturetosleep.ui.intervention
  *   Shizuku 라이브러리(Gradle)와 provider(Manifest)가 필요하므로 팀 합의 후 넣는다.
  *
  * 바꿀 때는 이 인터페이스를 쓰는 쪽(출력 연결 지점)에서 구현만 바꿔 끼우면 된다.
- * 어떤 값을 걸지는 [GrayscaleRequest.targetSaturation]이 구현의 [supportsGradual]에 맞춰 정한다.
+ * 어떤 값을 걸지는 [GrayscaleRequest.targetSaturation]이 정한다(11-30부터 목표 밖 = 흑백, 목표 안 = 컬러).
  */
 interface GrayscaleOutput {
     /** true면 채도를 0~1로 서서히 조절할 수 있고, false면 켜짐/꺼짐만 된다. */
@@ -31,26 +31,18 @@ interface GrayscaleOutput {
 data class GrayscaleRequest(
     /** 세션이 ACTIVE이고 목표가 있어 효과를 적용하는 중인지([EffectState.effectsOn]). */
     val effectsOn: Boolean,
-    /** 서서히 흑백용 채도(1.0 원래 색 ~ 0.0 흑백, [SaturationCurve] 결과). */
-    val saturation: Double,
-    /** 단계식 판정([PostureAlertTracker]). 켜짐/꺼짐 방식은 [AlertLevel.GRAYSCALE]일 때만 흑백. */
-    val level: AlertLevel
+    /** 목표 자세 밖이라 흑백으로 바꿔야 하는지([EffectState.grayscale]). */
+    val grayscale: Boolean
 ) {
     /**
-     * 구현에 실제로 걸 채도(1.0 = 원래 색, 0.0 = 흑백).
-     * - 효과가 꺼져 있으면 1.0
-     * - 서서히 조절할 수 있으면 [saturation]
-     * - 켜짐/꺼짐만 되면 [level]이 흑백일 때 0.0, 아니면 1.0
+     * 구현에 실제로 걸 채도(1.0 = 원래 색, 0.0 = 흑백). 11-30부터 켜짐/꺼짐만 쓴다(목표 밖 = 흑백, 목표 안 = 컬러).
+     * [supportsGradual]은 구현 호환을 위해 받지만 결과에 영향을 주지 않는다.
      */
-    fun targetSaturation(supportsGradual: Boolean): Double = when {
-        !effectsOn -> 1.0
-        supportsGradual -> saturation.coerceIn(0.0, 1.0)
-        level == AlertLevel.GRAYSCALE -> 0.0
-        else -> 1.0
-    }
+    @Suppress("UNUSED_PARAMETER")
+    fun targetSaturation(supportsGradual: Boolean): Double = if (effectsOn && grayscale) 0.0 else 1.0
 
     companion object {
-        fun from(state: EffectState, level: AlertLevel) =
-            GrayscaleRequest(state.effectsOn, state.saturation, level)
+        val OFF = GrayscaleRequest(effectsOn = false, grayscale = false)
+        fun from(state: EffectState) = GrayscaleRequest(state.effectsOn, state.grayscale)
     }
 }

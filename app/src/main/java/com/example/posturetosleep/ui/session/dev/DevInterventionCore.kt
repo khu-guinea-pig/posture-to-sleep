@@ -12,7 +12,6 @@ import com.example.posturetosleep.ui.candidate.CandidateLoad
 import com.example.posturetosleep.ui.candidate.CandidateRepository
 import com.example.posturetosleep.ui.candidate.SelectResult
 import com.example.posturetosleep.ui.intervention.PostureInput
-import com.example.posturetosleep.ui.session.HoldStatus
 import com.example.posturetosleep.ui.session.InterventionClock
 import com.example.posturetosleep.ui.session.InterventionSource
 import com.example.posturetosleep.ui.settings.BedtimeSettings
@@ -35,7 +34,7 @@ class DevClock(private var start: ZonedDateTime) : InterventionClock {
  * - 트리거: 단계 INTERVENING + 조건 충족 + 취침 구간 안 + 거절 후 10분 경과 → CONFIRMATION
  * - 수락: 새 세션 ID, ACTIVE, 이번 구간 목표 시각을 세션 목표로 / 거절: IDLE, 10분 뒤 재평가
  * - Pause/Resume/CancelToday, ACTIVE 중 화면 30분 연속 꺼짐 → CLOSED
- * - 30초 유지(가짜 A 규칙): 판정값이 [HOLD_MAX_DEGREES] 이하인 동안 가짜 시계로 쌓고, 벗어나면 0. 재개하면 0부터.
+ * - 11-30: 30초 유지 조건은 없다(목표 안/밖은 B가 판정해 효과만 바꾼다).
  * 이벤트는 [log]로 "A가 남길 기록(시험)"만 보여 준다. 저장하지 않는다.
  */
 class DevInterventionCore(val clock: DevClock, private val log: (String) -> Unit) : InterventionSource {
@@ -53,9 +52,6 @@ class DevInterventionCore(val clock: DevClock, private val log: (String) -> Unit
     private var screenOn = true
     private var offSinceMono: Long? = null
     private var counter = 0
-    private var holdMs = 0L
-    private var holdDone = false
-    private var lastMono: Long? = null
     /** 시험 화면이 넣는 자세 입력(센서). 없으면 슬라이더. */
     var posture: PostureInput? = null
 
@@ -67,18 +63,10 @@ class DevInterventionCore(val clock: DevClock, private val log: (String) -> Unit
     override fun sessionTarget(): ZonedDateTime? = target
     override fun screenOn(): Boolean = screenOn
     override fun postureInput(): PostureInput? = posture
-    override fun hold(): HoldStatus = when {
-        session != SessionState.ACTIVE -> HoldStatus.Progress(0)
-        holdDone -> HoldStatus.Completed
-        else -> HoldStatus.Progress(holdMs)
-    }
-
-    /** 한 틱: 트리거·화면 꺼짐 종료·유지 시간을 진행한다. [deviation]은 이번 판정값(20 = 경계). */
-    fun evaluate(settings: BedtimeSettings, deviation: Double?) {
+    /** 한 틱: 트리거·화면 꺼짐 종료를 진행한다. */
+    fun evaluate(settings: BedtimeSettings) {
         val now = clock.wall()
         val mono = clock.mono()
-        val dt = lastMono?.let { (mono - it).coerceAtLeast(0) } ?: 0L
-        lastMono = mono
         if (session == SessionState.IDLE && phaseIntervening && triggerOk) {
             val w = SleepWindows.current(settings, now)
             val retry = retryAt
@@ -93,17 +81,6 @@ class DevInterventionCore(val clock: DevClock, private val log: (String) -> Unit
             session = SessionState.CLOSED
             log("A(시험): SESSION_ENDED(SCREEN_OFF_30_MIN) → CLOSED")
         }
-        if (session == SessionState.ACTIVE && screenOn && !holdDone) {
-            holdMs = if (deviation != null && deviation <= HOLD_MAX_DEGREES) holdMs + dt else 0L
-            if (holdMs >= HoldStatus.REQUIRED_MS) {
-                holdDone = true
-                log("A(시험): 30초 유지 판정 완료")
-            }
-        }
-    }
-
-    fun completeHoldNow() {
-        if (session == SessionState.ACTIVE && !holdDone) { holdDone = true; log("A(시험): 30초 유지 즉시 완료(버튼)") }
     }
 
     fun setScreen(on: Boolean) {
@@ -113,7 +90,6 @@ class DevInterventionCore(val clock: DevClock, private val log: (String) -> Unit
     }
 
     fun screenOffMinutes(): Double? = offSinceMono?.let { (clock.mono() - it) / 60_000.0 }
-    fun holdSeconds(): Double = holdMs / 1000.0
 
     override fun dispatch(command: AppCommand) {
         log("B → A: ${command.javaClass.simpleName}" + if (command is AppCommand.StageChanged) "(${command.from} → ${command.to})" else "")
@@ -123,7 +99,6 @@ class DevInterventionCore(val clock: DevClock, private val log: (String) -> Unit
                 target = window?.target
                 session = SessionState.ACTIVE
                 retryAt = null
-                resetHold()
                 log("A(시험): SESSION_STARTED, CONFIRMATION_RESPONDED(ACCEPT), INTERVENTION_STARTED → ACTIVE ($sessionId)")
             }
             AppCommand.DeclineIntervention -> if (session == SessionState.CONFIRMATION) {
@@ -134,13 +109,12 @@ class DevInterventionCore(val clock: DevClock, private val log: (String) -> Unit
             AppCommand.Pause -> if (session == SessionState.ACTIVE) {
                 session = SessionState.PAUSED
                 offSinceMono = null
-                log("A(시험): INTERVENTION_PAUSED (수집·효과·30초/30분 판정 중단)")
+                log("A(시험): INTERVENTION_PAUSED (수집·효과·30분 판정 중단)")
             }
             AppCommand.Resume -> if (session == SessionState.PAUSED) {
                 session = SessionState.ACTIVE
                 offSinceMono = if (!screenOn) clock.mono() else null
-                resetHold()
-                log("A(시험): INTERVENTION_RESUMED (같은 세션, 유지·가림 0부터)")
+                log("A(시험): INTERVENTION_RESUMED (같은 세션, 지금 자세부터 다시 판정)")
             }
             AppCommand.CancelToday -> if (session == SessionState.ACTIVE || session == SessionState.PAUSED) {
                 session = SessionState.CANCELLED_TODAY
@@ -159,17 +133,9 @@ class DevInterventionCore(val clock: DevClock, private val log: (String) -> Unit
         target = null
         retryAt = null
         offSinceMono = null
-        resetHold()
-    }
-
-    private fun resetHold() {
-        holdMs = 0L
-        holdDone = false
     }
 
     companion object {
-        /** [가짜 A 규칙] 이 판정값(경고 경계 15°) 이하를 유지하면 시간을 쌓는다. 실제 기준은 A가 정한다. */
-        const val HOLD_MAX_DEGREES = 15.0
         /** [문서] ACTIVE 중 화면 30분 연속 꺼짐 → CLOSED. */
         const val SCREEN_OFF_CLOSE_MS = 30 * 60_000L
     }

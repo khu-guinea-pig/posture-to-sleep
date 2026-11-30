@@ -186,8 +186,8 @@ class DeveloperModeScreen(
                     "트리거 조건" to status.triggerConditions(),
                     "최근 10초 조도 중앙값" to status.illuminanceMedian10s(),
                     "자세 각도 차이" to status.postureAngleDiff(),
-                    "30초 유지 타이머" to status.holdTimer30s(),
-                    "가림 진행률" to status.obscureProgress()
+                    "자세 영역" to status.postureZone(),
+                    "가림 방식" to status.maskStatus()
                 )
                 for ((label, value) in rows) addView(ParticipantStyle.labeledRow(c, label, value, "연결 전"))
             }, ParticipantStyle.cardParams(c))

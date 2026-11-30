@@ -8,6 +8,7 @@ import com.example.posturetosleep.ui.candidate.CandidateRepository
 import com.example.posturetosleep.ui.candidate.DevTestCandidates
 import com.example.posturetosleep.ui.dev.DevGuideScreen
 import com.example.posturetosleep.ui.dev.DevGuideState
+import com.example.posturetosleep.ui.dev.DevMaskScreen
 import com.example.posturetosleep.ui.dev.DevMenuScreen
 import com.example.posturetosleep.ui.home.DeveloperModeScreen
 import com.example.posturetosleep.ui.home.DebugStatusSource
@@ -85,6 +86,7 @@ class AppScreens(
             AppRoute.DevFlowTest -> ScreenHandle(InterventionFlowScreen(c, store) { routes.back() }.root)
             AppRoute.DevPostureTest -> ScreenHandle(PostureTestScreen(c, header = "뒤로 가기로 개발자 모드에 돌아갑니다.").root)
             AppRoute.DevLegacyMode -> ScreenHandle(DeveloperModeScreen(c, debugStatus, legacy).root)
+            AppRoute.DevMaskTest -> ScreenHandle(DevMaskScreen(c) { routes.back() }.root)
             else -> null
         }
     }

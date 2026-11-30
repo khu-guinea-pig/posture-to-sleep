@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
  *   → 판정기는 중력 방식([com.example.posturetosleep.ui.intervention.JudgeMethod.GRAVITY])으로 판정한다.
  * - [screenOn]: 화면 켜짐(`PowerManager.isInteractive`). 센서를 새로 읽지 않는다.
  * - [sessionTarget]: 세션이 시작될 때 기기 수면 일정으로 이번 구간의 날짜가 붙은 목표 취침 시각을 한 번 정한다.
- * - [hold]: [HoldTracker]가 판정값으로 30초 유지를 센다.
+ *   (목표 시각 안내 토스트에 쓴다.)
  */
 class AppCoreInterventionSource(
     private val core: AppCore,
@@ -38,14 +38,10 @@ class AppCoreInterventionSource(
     private val bedtime: () -> BedtimeSettings,
     private val isScreenOn: () -> Boolean,
     private val displayRotation: () -> Int,
-    private val wallClock: () -> ZonedDateTime = { ZonedDateTime.now(SleepWindows.ZONE) },
-    private val tracker: HoldTracker = HoldTracker()
+    private val wallClock: () -> ZonedDateTime = { ZonedDateTime.now(SleepWindows.ZONE) }
 ) : InterventionSource {
     private var targetSessionId: String? = null
 
-    /** 마지막 판정값(개발자 모드 표시용). */
-    var lastEquivalentDegrees: Double? = null
-        private set
     private var target: ZonedDateTime? = null
 
     override fun state(): AppState = core.state.value
@@ -66,14 +62,6 @@ class AppCoreInterventionSource(
             target = SleepWindows.current(bedtime(), wallClock())?.target
         }
         return target
-    }
-
-    override fun hold(): HoldStatus = tracker.status
-
-    override fun onJudgement(equivalentDegrees: Double?, nowMono: Long) {
-        lastEquivalentDegrees = equivalentDegrees
-        val st = state()
-        tracker.update(st.session, st.sessionId, screenOn(), equivalentDegrees, nowMono)
     }
 
     override fun screenOn(): Boolean = isScreenOn()

@@ -32,8 +32,8 @@ data class PostureThresholds(
  * 자동 회전이 꺼져 있어도 몸 기준으로 계산하려면 [BodyFrame.virtualGravity]로 만든 값을 넣는다.
  *
  * 결과의 [Result.equivalentDegrees]는 경계를 항상 [BOUNDARY_DEGREES](20)로 맞춘 값이다.
- * 그래서 흑백 곡선([SaturationConfig] 20°→40°)과 30초 유지 판정(20° 이하)을 그대로 쓸 수 있다.
- * 흑백(회색 막)은 경계에서 시작해 경계의 2배(좌우 30°, 위아래 60°)에서 최대가 된다.
+ * 11-30부터 개입 효과(흑백·모서리 가림)는 이 값이 아니라 원시 중력 각도([PostureZoneTracker], 15°)로 정한다.
+ * 이 계산은 3D 자세 안내의 좌우·위아래 표시([Judgement])에 계속 쓴다.
  */
 object PostureDeviation {
     /** 판정값에서 경계에 해당하는 값. */

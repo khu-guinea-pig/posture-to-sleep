@@ -12,8 +12,8 @@ import kotlin.math.min
 /**
  * 진행 표시 부품. 값만 받아 그리며 상태를 갖지 않는다.
  * - [StepIndicatorView]: 온보딩 단계(레퍼런스: 참여자 ID 화면 위 "2 / 5" 막대)
- * - [LinearProgressView]: 선형 진행(1단계 화면 채도, 2단계 화면 가림 0~100%, 홈의 "3일차 / 7일")
- * - [RingProgressView]: 원형 진행(1단계 "30초 유지 00:22", 기록의 주간 준수율)
+ * - [LinearProgressView]: 선형 진행(홈의 "3일차 / 7일")
+ * - [RingProgressView]: 원형 진행(기록의 주간 준수율)
  */
 
 /** 단계 막대. 지난·현재 단계는 주 색, 남은 단계는 바탕색. */

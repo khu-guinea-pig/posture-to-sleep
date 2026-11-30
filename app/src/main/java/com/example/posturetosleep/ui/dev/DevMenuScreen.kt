@@ -45,7 +45,7 @@ class DevMenuScreen(
                 val rows = listOf(
                     "앱 상태" to status.appState(), "트리거 조건" to status.triggerConditions(),
                     "최근 10초 조도 중앙값" to status.illuminanceMedian10s(), "자세 각도 차이" to status.postureAngleDiff(),
-                    "30초 유지 타이머" to status.holdTimer30s(), "가림 진행률" to status.obscureProgress()
+                    "자세 영역" to status.postureZone(), "가림 방식" to status.maskStatus()
                 )
                 rows.forEachIndexed { i, (label, value) ->
                     if (i > 0) addView(DesignKit.divider(c))
@@ -101,6 +101,7 @@ class DevMenuScreen(
             DevEntry.LEGACY_FLOW -> AppRoute.DevFlowTest
             DevEntry.LEGACY_POSTURE -> AppRoute.DevPostureTest
             DevEntry.LEGACY_DEV_MODE -> AppRoute.DevLegacyMode
+            DevEntry.MASK_COMPARE -> AppRoute.DevMaskTest
         }
     }
 

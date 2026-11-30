@@ -2,7 +2,6 @@ package com.example.posturetosleep.ui.intervention
 
 import com.example.posturetosleep.core.AppCommand
 import com.example.posturetosleep.core.GravityVector
-import com.example.posturetosleep.core.InterventionStage
 import com.example.posturetosleep.core.SessionState
 import com.example.posturetosleep.ui.settings.BedtimeSettings
 import com.example.posturetosleep.ui.settings.SleepWindows
@@ -50,25 +49,52 @@ class InterventionFlowTest {
         assertEquals(1, sent.size)
     }
 
-    // ---- 1단계 → 2단계 ----
+    // ---- 목표 안/밖 전환(11-30) ----
 
-    @Test fun holdSignalStartsObscuringAndSendsCommandsOnce() {
-        val sent = mutableListOf<AppCommand>()
-        val p = activePresenter(sent, nowWall = kst(11, 30, 23, 45))
-        p.onDeviation(30.0, 0L)
-        assertEquals(1 - Math.sqrt(0.5), p.frame(0).effect.saturation, 1e-9) // SaturationCurve 재사용
-        assertTrue(p.onHoldCompleted(1_000, kst(11, 30, 23, 50)))
-        assertFalse(p.onHoldCompleted(2_000, kst(11, 30, 23, 50))) // 두 번째 신호는 무시
-        assertEquals(listOf(AppCommand.TargetPostureHeld,
-            AppCommand.StageChanged(InterventionStage.GUIDING, InterventionStage.OBSCURING)), sent)
-        assertEquals(0.5, p.frame(1_000 + 10 * min).effect.obscureProgress, 1e-9) // 00:00 무렵 50%
-        assertEquals(1.0, p.frame(1_000 + 20 * min).effect.obscureProgress, 1e-9) // 00:10 100%
+    private fun tilt(deg: Double): GravityVector {
+        val r = Math.toRadians(deg)
+        return GravityVector(9.81 * Math.sin(r), 0.0, 9.81 * Math.cos(r))
     }
 
-    @Test fun holdAfterTargetIsFullImmediately() {
-        val p = activePresenter(mutableListOf(), nowWall = kst(12, 1, 0, 30))
-        assertTrue(p.onHoldCompleted(0, kst(12, 1, 0, 31)))
-        assertEquals(1.0, p.frame(0).effect.obscureProgress, 0.0)
+    /** 1초마다 새 센서값(새 객체), 200ms마다 틱으로 [seconds]초 동안 넣는다. 다음 시각을 돌려준다. */
+    private fun InterventionPresenter.feed(g: GravityVector, from: Long, seconds: Int, rotation: Int = 0): Long {
+        var t = from
+        var input = PostureInput(g.copy(), null, rotation)
+        while (t < from + seconds * 1_000L) {
+            if ((t - from) % 1_000 == 0L) input = PostureInput(g.copy(), null, rotation) // A가 1초마다 바꾸는 값
+            onPosture(input, t)
+            t += 200
+        }
+        return t
+    }
+
+    @Test fun zoneSwitchesBackAndForthWithoutCommands() {
+        val sent = mutableListOf<AppCommand>()
+        val p = activePresenter(sent, nowWall = kst(11, 30, 23, 45))
+        assertNull(p.frame(0).effect.zone) // 처음 10초는 판단 전(효과 없음)
+        var t = p.feed(tilt(5.0), 0, 11)
+        assertTrue(p.frame(t).effect.cornerMask)
+        t = p.feed(tilt(40.0), t, 12)
+        assertTrue(p.frame(t).effect.grayscale)
+        t = p.feed(tilt(0.0), t, 12)
+        assertTrue(p.frame(t).effect.cornerMask)
+        assertTrue(sent.isEmpty()) // [보류] 영역 전환 기록 없음, 30초 유지 명령 없음
+    }
+
+    @Test fun displayRotationDoesNotChangeZoneAngle() {
+        val p = activePresenter(mutableListOf(), nowWall = kst(11, 30, 23, 45))
+        val t = p.feed(tilt(5.0), 0, 11, rotation = 1) // 가로 화면이어도 원시 중력으로 비교
+        assertEquals(5.0, p.frame(t).effect.angleDegrees!!, 1e-6)
+    }
+
+    @Test fun sameSensorObjectIsCountedOnce() {
+        val p = activePresenter(mutableListOf(), nowWall = kst(11, 30, 23, 45))
+        val input = PostureInput(tilt(5.0), null, 0)
+        var t = 0L
+        while (t < 15_000) { p.onPosture(input, t); t += 200 } // 값이 바뀌지 않으면 틱이 많아도 샘플은 1개
+        val e = p.frame(t).effect
+        assertEquals(0, e.samples) // 10초가 지나 버려짐
+        assertNull(e.zone)
     }
 
     // ---- 목표 시각 안내 ----
@@ -118,63 +144,44 @@ class InterventionFlowTest {
 
     // ---- 화면 끄기·종료·수동 일시정지 ----
 
-    @Test fun screenOffTenMinutesRestoresFirstFrameThenContinues() {
+    @Test fun screenOffKeepsZoneAndRejudgesFromEmptyWindow() {
         val p = activePresenter(mutableListOf(), nowWall = kst(11, 30, 23, 45))
-        p.onDeviation(30.0, 0L)
-        p.onHoldCompleted(0, kst(11, 30, 23, 50))                      // 20분 가림
-        val before = p.frame(5 * min).effect                            // 25%
-        p.onScreen(false, 5 * min)
-        p.onScreen(true, 15 * min)                                       // 10분 뒤 켬
-        val first = p.frame(15 * min)
-        assertTrue(first.restoredAfterScreenOn)
-        assertEquals(before.obscureProgress, first.effect.obscureProgress, 1e-9)
-        assertEquals(before.stage, first.effect.stage)
-        assertEquals(before.saturation, first.effect.saturation, 1e-9)
-        val next = p.frame(15 * min)
-        assertFalse(next.restoredAfterScreenOn)
-        assertEquals(0.75, next.effect.obscureProgress, 1e-9)            // 기존 목표 기준으로 다시 반영
-    }
-
-    @Test fun screenOnAfterTargetGoesFullAfterRestoredFrame() {
-        val p = activePresenter(mutableListOf(), nowWall = kst(11, 30, 23, 45))
-        p.onHoldCompleted(0, kst(11, 30, 23, 50))
-        p.onScreen(false, 2 * min)
-        p.onScreen(true, 25 * min)                                       // 목표(00:10) 지난 뒤 켬
-        assertEquals(0.1, p.frame(25 * min).effect.obscureProgress, 1e-9) // 첫 화면: 꺼지기 직전
-        assertEquals(1.0, p.frame(25 * min).effect.obscureProgress, 0.0) // 이후 최대 가림
+        val t = p.feed(tilt(0.0), 0, 11)
+        p.onScreen(false, t)
+        p.onScreen(true, t + 10 * min)
+        val f = p.frame(t + 10 * min).effect
+        assertTrue(f.cornerMask) // 다시 10초를 모으는 동안 마지막 영역 유지
+        assertEquals(ZoneStatus.WARMING_UP, f.status)
     }
 
     @Test fun closedAfterThirtyMinutesClearsEffectsAndGuidance() {
         val p = activePresenter(mutableListOf(), nowWall = kst(12, 1, 0, 5))
-        p.onHoldCompleted(0, kst(12, 1, 0, 5))
         p.onScreen(false, 1 * min)
         p.onSession(SessionState.CLOSED, null, null, 31 * min, kst(12, 1, 0, 36))
         p.onScreen(true, 32 * min)
         val f = p.frame(32 * min)
         assertFalse(f.effect.effectsOn)
-        assertEquals(0.0, f.effect.obscureProgress, 0.0)
+        assertFalse(f.effect.grayscale)
+        assertFalse(f.effect.cornerMask)
         assertNull(f.guidance)
         assertNull(p.sessionTarget)
     }
 
-    @Test fun manualPauseResumeResetsProgressInSameSession() {
+    @Test fun manualPauseResumeRejudgesInSameSession() {
         val sent = mutableListOf<AppCommand>()
         val p = activePresenter(sent, nowWall = kst(11, 30, 23, 45))
-        p.onHoldCompleted(0, kst(11, 30, 23, 50))
+        val t = p.feed(tilt(0.0), 0, 11)
+        assertTrue(p.frame(t).effect.cornerMask)
         p.pause()
         p.onSession(SessionState.PAUSED, "s1", kst(12, 1, 0, 10), 5 * min, kst(11, 30, 23, 55))
         assertFalse(p.frame(5 * min).effect.effectsOn)                   // 일시정지: 효과 중단
         p.resume()
         p.onSession(SessionState.ACTIVE, "s1", kst(12, 1, 0, 10), 8 * min, kst(11, 30, 23, 58))
         val f = p.frame(8 * min).effect
-        assertEquals(InterventionStage.OBSCURING, f.stage)              // [main 기준] 재개해도 2단계 유지
-        assertEquals(0.0, f.obscureProgress, 0.0)                       // 가림 0부터
-        // 재개 23:58 → 목표 00:10: 12분 동안 다시 진행 → 6분 뒤 절반
-        assertEquals(0.5, p.frame(14 * min).effect.obscureProgress, 1e-9)
+        assertNull(f.zone)                                               // 재개: 다시 10초 수집 후 판단
+        assertEquals(0, f.samples)
         assertEquals(kst(12, 1, 0, 10), p.sessionTarget)
-        assertEquals(listOf(AppCommand.TargetPostureHeld,
-            AppCommand.StageChanged(InterventionStage.GUIDING, InterventionStage.OBSCURING),
-            AppCommand.Pause, AppCommand.Resume), sent)
+        assertEquals(listOf(AppCommand.Pause, AppCommand.Resume), sent)
     }
 
     @Test fun screenOffDoesNotSendPause() {

@@ -1,6 +1,6 @@
 package com.example.posturetosleep.ui.session.dev
 
-import com.example.posturetosleep.core.InterventionStage
+import com.example.posturetosleep.ui.intervention.PostureZone
 import com.example.posturetosleep.core.SessionState
 import com.example.posturetosleep.ui.session.InterventionView
 import com.example.posturetosleep.ui.settings.BedtimeSettings
@@ -8,6 +8,7 @@ import com.example.posturetosleep.ui.settings.SleepWindows
 import java.time.LocalTime
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -16,12 +17,12 @@ class DevInterventionFlowTest {
     private val settings = BedtimeSettings(LocalTime.of(23, 0), LocalTime.of(7, 0))
     private val now = ZonedDateTime.of(2026, 11, 30, 14, 20, 0, 0, SleepWindows.ZONE)
 
-    private fun DevInterventionState.tickFor(ms: Long, deviation: Double? = 50.0) {
+    private fun DevInterventionState.tickFor(ms: Long, angle: Double? = 50.0) {
         var t = 0L
         while (t < ms) {
             clock.advance(200)
-            core.evaluate(settings, deviation)
-            driver.step(clock.mono(), clock.wall(), clock.mono(), settings, deviation)
+            core.evaluate(settings)
+            driver.step(clock.mono(), clock.wall(), clock.mono(), settings, angle)
             t += 200
         }
     }
@@ -42,15 +43,28 @@ class DevInterventionFlowTest {
         state.driver.accept()
         state.tickFor(1_000)
         assertEquals(SessionState.ACTIVE, state.core.session)
-        val guiding = state.driver.view as InterventionView.Running
-        assertEquals(InterventionStage.GUIDING, guiding.stage)
-        assertTrue(guiding.showGuide)
+        val warming = state.driver.view as InterventionView.Running
+        assertEquals(null, warming.zone) // 처음 10초: 판단 전(효과 없음, 카드 안내는 보임)
+        assertTrue(warming.showGuide)
 
-        // 30초 유지 → 2단계(가림). 2단계에서도 자세 안내를 보여 준다.
-        state.core.completeHoldNow()
-        state.tickFor(1_000)
-        val obscuring = state.driver.view as InterventionView.Running
-        assertEquals(InterventionStage.OBSCURING, obscuring.stage)
-        assertTrue(obscuring.showGuide)
+        state.tickFor(10_000)
+        val outside = state.driver.view as InterventionView.Running
+        assertEquals(PostureZone.OUTSIDE, outside.zone) // 50°: 흑백 + 3D 안내
+        assertTrue(outside.showGuide)
+        assertEquals(0, outside.saturationPercent)
+
+        // 목표 안(5°): 이동평균이 10° 이하가 되면 컬러 + 모서리 가림, 3D 안내는 내린다.
+        state.tickFor(10_000, angle = 5.0)
+        val within = state.driver.view as InterventionView.Running
+        assertEquals(PostureZone.WITHIN, within.zone)
+        assertFalse(within.showGuide)
+        assertEquals(100, within.saturationPercent)
+        assertTrue(state.driver.lastFrame!!.effect.cornerMask)
+
+        // 다시 벗어나면 흑백으로 돌아간다(반복 전환).
+        state.tickFor(10_000, angle = 40.0)
+        assertEquals(PostureZone.OUTSIDE, (state.driver.view as InterventionView.Running).zone)
+        // 영역 전환 기록은 보류(11-30): 단계 변경·유지 명령을 보내지 않는다.
+        assertFalse(state.logLines.any { it.contains("StageChanged") || it.contains("TargetPostureHeld") })
     }
 }

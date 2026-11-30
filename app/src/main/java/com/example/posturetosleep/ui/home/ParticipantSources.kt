@@ -45,8 +45,10 @@ interface DebugStatusSource {
     fun triggerConditions(): String?
     fun illuminanceMedian10s(): String?
     fun postureAngleDiff(): String?
-    fun holdTimer30s(): String?
-    fun obscureProgress(): String?
+    /** 지금 자세 영역(목표 안/밖)과 각도. */
+    fun postureZone(): String?
+    /** 실제 개입에 쓰는 가림 방식. */
+    fun maskStatus(): String?
 }
 
 object NotConnectedDebugStatus : DebugStatusSource {
@@ -54,8 +56,8 @@ object NotConnectedDebugStatus : DebugStatusSource {
     override fun triggerConditions(): String? = null
     override fun illuminanceMedian10s(): String? = null
     override fun postureAngleDiff(): String? = null
-    override fun holdTimer30s(): String? = null
-    override fun obscureProgress(): String? = null
+    override fun postureZone(): String? = null
+    override fun maskStatus(): String? = null
 }
 
 /**
