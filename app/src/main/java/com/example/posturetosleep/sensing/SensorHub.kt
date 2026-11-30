@@ -16,7 +16,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * 기기 센서(중력, 조도)와 화면 켜짐·꺼짐을 읽어 최신 값을 보관하는 안드로이드 어댑터.
- * 판단 로직은 넣지 않는다. 중력 센서가 없으면 gravity는 계속 null이고, 조도 센서가 없으면 조도는 null이다.
+ * 판단 로직은 넣지 않는다. 중력 센서가 없으면 가속도계 값을 저역 통과 필터로 걸러 중력 대신 쓴다([LowPassGravityFilter]).
+ * 둘 다 없으면 gravity는 계속 null이고, 조도 센서가 없으면 조도는 null이다.
  */
 class SensorHub(context: Context) {
     private val appContext = context.applicationContext
@@ -24,9 +25,14 @@ class SensorHub(context: Context) {
     private val powerManager = appContext.getSystemService(PowerManager::class.java)
 
     private val gravitySensor: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY)
+        ?: sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    private val accelerometerFilter = LowPassGravityFilter()
     private val lightSensor: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT)
 
     val gravitySensorAvailable: Boolean get() = gravitySensor != null
+
+    /** 중력 센서가 없어 가속도계 추정값을 쓰는 중이다. */
+    val gravityFromAccelerometer: Boolean get() = gravitySensor?.type == Sensor.TYPE_ACCELEROMETER
 
     /** 중력 센서는 있는데 값을 받는 리스너 등록에 실패했다. */
     var gravityRegistrationFailed = false
@@ -47,6 +53,11 @@ class SensorHub(context: Context) {
                 Sensor.TYPE_GRAVITY ->
                     gravity.value = Timed(GravityVector(
                         event.values[0].toDouble(), event.values[1].toDouble(), event.values[2].toDouble()
+                    ), now)
+                Sensor.TYPE_ACCELEROMETER ->
+                    gravity.value = Timed(accelerometerFilter.update(
+                        event.values[0].toDouble(), event.values[1].toDouble(), event.values[2].toDouble(),
+                        event.timestamp
                     ), now)
                 Sensor.TYPE_LIGHT -> illuminanceLux.value = Timed(event.values[0], now)
             }
@@ -90,6 +101,7 @@ class SensorHub(context: Context) {
         sensorManager.unregisterListener(sensorListener)
         appContext.unregisterReceiver(screenReceiver)
         gravity.value = null
+        accelerometerFilter.reset()
         illuminanceLux.value = null
     }
 }

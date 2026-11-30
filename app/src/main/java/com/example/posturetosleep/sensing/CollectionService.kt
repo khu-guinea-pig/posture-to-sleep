@@ -134,7 +134,7 @@ class CollectionService : Service() {
             gravitySensorAvailable = sensorHub.gravitySensorAvailable,
             lightSensorAvailable = sensorHub.lightSensorAvailable
         )
-        Log.i(TAG, "수집 시작 gravity=${sensorHub.gravitySensorAvailable} light=${sensorHub.lightSensorAvailable} " +
+        Log.i(TAG, "수집 시작 gravity=${sensorHub.gravitySensorAvailable} accelFallback=${sensorHub.gravityFromAccelerometer} light=${sensorHub.lightSensorAvailable} " +
             "bedRule=${GravityBedClassifier.VERSION}")
 
         scope.launch {
