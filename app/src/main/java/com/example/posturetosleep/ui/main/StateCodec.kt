@@ -2,7 +2,6 @@ package com.example.posturetosleep.ui.main
 
 import com.example.posturetosleep.ui.nav.AppRoute
 import com.example.posturetosleep.ui.settings.BedtimeSettings
-import java.time.DayOfWeek
 
 /** 앱이 지금 어느 흐름에 있는지(저장·복원용, 7단계). */
 enum class AppPhase(val key: String) {
@@ -70,13 +69,12 @@ object StateCodec {
     private const val WAKE = "wake"
 
     /**
-     * 입력 중 수면 일정 → 문자열. 예: "common=23:30;wake=07:00;FRIDAY=02:00". 비어 있는 값은 넣지 않는다.
+     * 입력 중 수면 일정 → 문자열. 예: "common=23:30;wake=07:00". 비어 있는 값은 넣지 않는다.
      * 저장소에 저장하지 않은 입력 중 값(draft)만 담는다. 저장된 값은 저장소에 있다.
      */
     fun encodeBedtime(s: BedtimeSettings): String = buildList {
         s.commonBedtime?.let { add("$COMMON=${BedtimeSettings.format(it)}") }
         s.wakeTime?.let { add("$WAKE=${BedtimeSettings.format(it)}") }
-        for (day in DayOfWeek.entries) s.weekdayBedtimes[day]?.let { add("${day.name}=${BedtimeSettings.format(it)}") }
     }.joinToString(";")
 
     /** [encodeBedtime]의 반대. 알 수 없거나 잘못된 항목은 버린다(복원 실패로 앱이 멈추지 않게). */
@@ -91,7 +89,7 @@ object StateCodec {
             result = when (name) {
                 COMMON -> result.copy(commonBedtime = time)
                 WAKE -> result.copy(wakeTime = time)
-                else -> DayOfWeek.entries.firstOrNull { it.name == name }?.let { result.withWeekday(it, time) } ?: result
+                else -> result
             }
         }
         return result

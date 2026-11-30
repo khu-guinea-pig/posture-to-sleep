@@ -88,8 +88,7 @@ class SettingsScreen(
     private fun scheduleSummary(s: BedtimeSettings): String {
         val bed = s.commonBedtime ?: return "설정 전"
         val wake = s.wakeTime ?: return "설정 전"
-        val days = if (s.weekdayBedtimes.isEmpty()) "" else " · 요일별 ${s.weekdayBedtimes.size}개"
-        return "취침 ${BedtimeSettings.formatBedtime(bed)} · 기상 ${BedtimeSettings.format(wake)}$days"
+        return "취침 ${BedtimeSettings.formatBedtime(bed)} · 기상 ${BedtimeSettings.format(wake)}"
     }
 
     private fun appVersion(): String = runCatching {

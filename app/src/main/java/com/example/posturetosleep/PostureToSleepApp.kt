@@ -3,12 +3,18 @@ package com.example.posturetosleep
 import android.app.Application
 import com.example.posturetosleep.core.AppCoreProvider
 import com.example.posturetosleep.data.PhaseSync
+import com.example.posturetosleep.data.local.createLocalSettingsStore
 import com.example.posturetosleep.data.sync.SyncScheduler
 import com.example.posturetosleep.notification.AppForeground
 import com.example.posturetosleep.sensing.ServiceAlarms
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -28,6 +34,20 @@ class PostureToSleepApp : Application() {
         // 저장된 세션 상태를 화면이 열리기 전에 복구해 둔다.
         AppCoreProvider.get(this)
         SyncScheduler.schedulePeriodic(this) // 3시간마다 로컬 샘플·이벤트를 서버로 올린다
-        scope.launch { PhaseSync.refreshOnce(this@PostureToSleepApp) } // 앱 시작 때 서버 단계 한 번 조회
+        // 서버 단계 조회: 앱 시작 때, 그리고 온보딩 등록으로 참여자 ID가 저장되거나 바뀔 때
+        scope.launch {
+            createLocalSettingsStore(this@PostureToSleepApp).settings
+                .map { it.participantId }
+                .filterNotNull()
+                .distinctUntilChanged()
+                .collect { PhaseSync.refreshOnce(this@PostureToSleepApp) }
+        }
+        // 백그라운드에 있던 앱이 다시 화면에 보일 때도 조회한다
+        scope.launch {
+            AppForeground.inForeground
+                .drop(1)
+                .filter { it }
+                .collect { PhaseSync.refreshOnce(this@PostureToSleepApp) }
+        }
     }
 }

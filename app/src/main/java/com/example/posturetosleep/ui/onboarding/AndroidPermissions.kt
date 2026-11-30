@@ -140,7 +140,10 @@ class AndroidPermissions(
         overlayGranted = Settings.canDrawOverlays(app),
         secureSettingsDeclared = Manifest.permission.WRITE_SECURE_SETTINGS in declared,
         secureSettingsGranted = SystemGrayscaleOutput(app).isAvailable(),
-        gravitySensor = app.getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_GRAVITY) != null
+        // 중력 센서가 없으면 가속도계로 대신한다(SensorHub).
+        gravitySensor = app.getSystemService(SensorManager::class.java)?.let {
+            it.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: it.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        } != null
     )
 
     private fun openOverlaySettings(): Boolean {

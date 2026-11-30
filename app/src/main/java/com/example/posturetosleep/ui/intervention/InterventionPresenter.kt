@@ -2,6 +2,7 @@ package com.example.posturetosleep.ui.intervention
 
 import com.example.posturetosleep.core.AppCommand
 import com.example.posturetosleep.core.GravityVector
+import com.example.posturetosleep.core.InterventionStage
 import com.example.posturetosleep.core.SessionState
 import com.example.posturetosleep.data.PostureCandidate
 import java.time.ZonedDateTime
@@ -26,8 +27,8 @@ data class InterventionFrame(
  * - 목표 자세: `AppState.selectedTarget` → [setSelectedTarget](개발자 시험은 [setCandidateTarget])
  * - 화면 켜짐·꺼짐: `PowerManager.isInteractive` → [onScreen]
  *
- * [보류 11-30] 영역이 바뀔 때의 기록(`StageChanged`·`TargetPostureHeld`)은 팀 합의 전까지 보내지 않는다.
- * 연결할 때는 [onZoneChanged] 한 곳에서 보낸다.
+ * 영역이 바뀌면 [onZoneChanged]에서 `StageChanged`를 보낸다(OUTSIDE = `GUIDING`, WITHIN = `OBSCURING`).
+ * [보류 11-30] `TargetPostureHeld`(30초 유지)는 팀 합의 전까지 보내지 않는다.
  */
 class InterventionPresenter(
     val controller: InterventionEffectController = InterventionEffectController(),
@@ -163,20 +164,21 @@ class InterventionPresenter(
         val effect = controller.state()
         val zone = if (effect.effectsOn) effect.zone else null
         if (zone != lastZone) {
-            val from = lastZone
             lastZone = zone
-            if (from != null && zone != null) onZoneChanged(from, zone)
+            if (zone != null) onZoneChanged(zone)
         }
         return InterventionFrame(effect, message)
     }
 
     /**
-     * 개입 중 영역이 바뀌었다(OUTSIDE ↔ WITHIN). [보류 11-30] 기록 방식이 정해지지 않아 지금은 명령을 보내지 않는다.
-     * 후보안: OUTSIDE = `GUIDING`, WITHIN = `OBSCURING`으로 `StageChanged(다른 쪽 → 지금)`을 보낸다(A가 이미 그 단계면
-     * 거부되어 기록되지 않는다). `TargetPostureHeld`(30초 이상)는 WITHIN이 30초 이어질 때마다.
+     * 개입 중 영역이 정해지거나 바뀌었다(판단 전 → 영역, OUTSIDE ↔ WITHIN). 바뀐 영역에 맞는 단계로 `StageChanged`를
+     * 보낸다. A는 `from`을 보지 않고 자기 단계와 `to`가 같으면 무시하므로, 처음 판단·재개 뒤에도 그대로 보내면 된다.
      */
-    @Suppress("UNUSED_PARAMETER")
-    private fun onZoneChanged(from: PostureZone, to: PostureZone) = Unit
+    private fun onZoneChanged(to: PostureZone) {
+        val stage = if (to == PostureZone.WITHIN) InterventionStage.OBSCURING else InterventionStage.GUIDING
+        val other = if (stage == InterventionStage.OBSCURING) InterventionStage.GUIDING else InterventionStage.OBSCURING
+        dispatch(AppCommand.StageChanged(other, stage))
+    }
 
     /** 시작 확인 응답(알림 또는 앱 안 확인 UI). 재시도 타이머는 만들지 않는다(10분 재평가는 A). */
     fun respond(content: ConfirmationContent, accepted: Boolean) = dispatch(content.commandFor(accepted))

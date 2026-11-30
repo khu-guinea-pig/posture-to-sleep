@@ -93,9 +93,6 @@ class HomeScreen(
         addView(ParticipantStyle.text(c, note, 15f, ParticipantStyle.SUBTEXT).apply {
             setPadding(0, ParticipantStyle.dp(c, 12f), 0, 0)
         })
-        if (settings.weekdayBedtimes.isNotEmpty()) {
-            addView(ParticipantStyle.text(c, "요일별 시각 ${settings.weekdayBedtimes.size}개 적용 중", 14f, ParticipantStyle.SUBTEXT))
-        }
         addView(ParticipantStyle.link(c, "목표 시간 수정 ›") { navigator.editBedtime() })
     }
 }
@@ -129,8 +126,6 @@ class ProfileScreen(
             addView(ParticipantStyle.text(c, "목표 시간", 18f, bold = true))
             addView(ParticipantStyle.labeledRow(c, "목표 취침 시각", s.commonBedtime?.let { BedtimeSettings.formatBedtime(it) }, "설정 전"))
             addView(ParticipantStyle.labeledRow(c, "기상 시각", s.wakeTime?.let { BedtimeSettings.format(it) }, "설정 전"))
-            addView(ParticipantStyle.labeledRow(c, "요일별 시각",
-                if (s.weekdayBedtimes.isEmpty()) null else "${s.weekdayBedtimes.size}개 요일", "없음"))
             addView(View(c), LinearLayout.LayoutParams(1, ParticipantStyle.dp(c, 12f)))
             addView(ParticipantStyle.primaryButton(c, "목표 시간 수정") { navigator.editBedtime() })
         }, ParticipantStyle.cardParams(c))

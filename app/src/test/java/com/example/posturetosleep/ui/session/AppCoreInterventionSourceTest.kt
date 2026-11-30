@@ -7,6 +7,7 @@ import com.example.posturetosleep.core.BedState
 import com.example.posturetosleep.core.ExperimentPhase
 import com.example.posturetosleep.core.GravityVector
 import com.example.posturetosleep.core.HomeState
+import com.example.posturetosleep.core.InterventionStage
 import com.example.posturetosleep.ui.intervention.PostureZone
 import com.example.posturetosleep.core.SessionState
 import com.example.posturetosleep.core.TargetPosture
@@ -88,7 +89,7 @@ class AppCoreInterventionSourceTest {
     }
 
     @Test
-    fun driverUsesSelectedTargetScaledAndSwitchesToCornerMaskWithoutCommands() {
+    fun driverUsesSelectedTargetScaledAndSwitchesToCornerMaskWithStageChange() {
         val core = StateCore(state(SessionState.IDLE))
         val s = source(core)
         val driver = InterventionDriver(s)
@@ -106,8 +107,8 @@ class AppCoreInterventionSourceTest {
             driver.step(mono, now.plusNanos(mono * 1_000_000), mono, schedule)
             mono += 200
         }
-        // 11-30: 목표 안이면 컬러 + 모서리 가림. 30초 유지·단계 변경 명령은 보내지 않는다(기록 방식 보류).
-        assertTrue(core.commands.isEmpty())
+        // 11-30: 목표 안이면 컬러 + 모서리 가림. 단계 변경(→ OBSCURING)만 보내고 30초 유지 명령은 보류라 보내지 않는다.
+        assertEquals(listOf(InterventionStage.OBSCURING), core.commands.map { (it as AppCommand.StageChanged).to })
         assertEquals(PostureZone.WITHIN, driver.lastFrame?.effect?.zone)
         assertTrue(driver.lastFrame!!.effect.cornerMask)
     }

@@ -64,7 +64,8 @@ class DevInterventionFlowTest {
         // 다시 벗어나면 흑백으로 돌아간다(반복 전환).
         state.tickFor(10_000, angle = 40.0)
         assertEquals(PostureZone.OUTSIDE, (state.driver.view as InterventionView.Running).zone)
-        // 영역 전환 기록은 보류(11-30): 단계 변경·유지 명령을 보내지 않는다.
-        assertFalse(state.logLines.any { it.contains("StageChanged") || it.contains("TargetPostureHeld") })
+        // 영역 전환은 단계 변경으로 보내고, 30초 유지 명령은 보류(11-30)라 보내지 않는다.
+        assertTrue(state.logLines.any { it.contains("StageChanged") })
+        assertFalse(state.logLines.any { it.contains("TargetPostureHeld") })
     }
 }

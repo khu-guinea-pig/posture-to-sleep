@@ -190,15 +190,28 @@ class SessionMachineTest {
     }
 
     @Test
+    fun stageChangeRecordsTheStageAHeldEvenIfFromDiffers() {
+        // B는 A의 단계를 모르므로 from이 틀려도 받고, 기록에는 A가 들고 있던 단계를 쓴다.
+        val t = SessionMachine.onCommand(
+            active(),
+            AppCommand.StageChanged(InterventionStage.OBSCURING, InterventionStage.OBSCURING),
+            ctx()
+        )!!
+
+        assertEquals(InterventionStage.OBSCURING, t.state.stage)
+        assertEquals("GUIDING", payloadOf(t.events.single(), "from_stage"))
+        assertEquals("OBSCURING", payloadOf(t.events.single(), "to_stage"))
+    }
+
+    @Test
     fun stageChangeIsIgnoredWhenInconsistent() {
         val toObscuring = AppCommand.StageChanged(InterventionStage.GUIDING, InterventionStage.OBSCURING)
-        // 현재 단계와 from이 다르다
+        // 이미 그 단계다(from과 상관없이 중복)
         assertNull(SessionMachine.onCommand(active(InterventionStage.OBSCURING), toObscuring, ctx()))
-        // 같은 단계로의 변경
         assertNull(
             SessionMachine.onCommand(
                 active(),
-                AppCommand.StageChanged(InterventionStage.GUIDING, InterventionStage.GUIDING),
+                AppCommand.StageChanged(InterventionStage.OBSCURING, InterventionStage.GUIDING),
                 ctx()
             )
         )
