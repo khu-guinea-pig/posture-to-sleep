@@ -8,6 +8,7 @@ import android.content.Intent
 import android.util.Log
 import com.example.posturetosleep.data.local.AppDatabase
 import com.example.posturetosleep.data.local.createLocalSettingsStore
+import com.example.posturetosleep.data.sync.SyncScheduler
 import com.example.posturetosleep.recording.ServiceSchedule
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -103,6 +104,7 @@ object ServiceAlarms {
         if (!AlarmStateStore.isAutoStarted(context)) return
         Log.i(CollectionService.TAG, "알람이 시작한 서비스 중지($reason)")
         CollectionService.stop(context)
+        SyncScheduler.syncNow(context) // 기상 시각에 쌓인 샘플을 바로 한 번 올린다
     }
 
     /**

@@ -247,6 +247,26 @@ class SessionMachineTest {
         assertEquals(paused, SessionMachine.resetForNewDay(paused))
     }
 
+    // ---- 확인 대기 해제 ----
+
+    @Test
+    fun expiredConfirmationReturnsToIdleWithoutEventsOrRetryDelay() {
+        val t = SessionMachine.onConfirmationExpired(confirmation.copy(retryNotBeforeMs = 5L))!!
+
+        assertEquals(SessionState.IDLE, t.state.session)
+        assertEquals(emptyList<NewEvent>(), t.events)
+        assertNull(t.endReason)
+        assertEquals(5L, t.state.retryNotBeforeMs) // 거절 후 대기를 새로 걸지 않는다
+    }
+
+    @Test
+    fun expiredConfirmationIsIgnoredOutsideConfirmation() {
+        assertNull(SessionMachine.onConfirmationExpired(idle))
+        assertNull(SessionMachine.onConfirmationExpired(active()))
+        assertNull(SessionMachine.onConfirmationExpired(paused))
+        assertNull(SessionMachine.onConfirmationExpired(MachineState(session = SessionState.CLOSED)))
+    }
+
     @Test
     fun candidateSelectedIsNotHandledByTheMachine() {
         val command = AppCommand.CandidateSelected("c-1", GravityVector(0.0, 0.0, 9.8))

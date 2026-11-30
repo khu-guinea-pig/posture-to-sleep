@@ -16,11 +16,20 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.work.ExistingWorkPolicy
+import com.example.posturetosleep.core.AppCommand
+import com.example.posturetosleep.core.AppCoreProvider
 import com.example.posturetosleep.core.ExperimentPhase
+import com.example.posturetosleep.core.GravityVector
+import com.example.posturetosleep.notification.ConfirmationRecheck
 import com.example.posturetosleep.data.local.AppDatabase
+import com.example.posturetosleep.notification.ConfirmationNotifier
 import com.example.posturetosleep.data.local.EventEntity
 import com.example.posturetosleep.data.local.HomeLocation
 import com.example.posturetosleep.data.local.LocalSettingsStore
+import com.example.posturetosleep.data.local.SyncStatus
+import com.example.posturetosleep.data.local.UtcTime
+import com.example.posturetosleep.data.sync.SyncScheduler
 import com.example.posturetosleep.data.local.createLocalSettingsStore
 import com.example.posturetosleep.location.GeofenceController
 import com.example.posturetosleep.location.HomeGeofenceRules
@@ -43,6 +52,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.time.Duration
+import java.time.Instant
 import java.util.Date
 import java.util.Locale
 
@@ -58,6 +69,18 @@ import java.util.Locale
  *   --ei alarm_start_min N --ei alarm_end_min M
  *                      지금부터 N분 뒤에 켜지고 M분 뒤에 꺼지는 임시 취침 구간을 만들어 서비스 알람을 예약
  *                      (참여자 ID·측정 단계도 설정. 알람이 시작한 서비스만 M분 뒤에 자동으로 멈춘다)
+ *   --ez sync_now true 서버 동기화(SyncWorker)를 즉시 한 번 예약
+ *   --el measurement_started_hours_ago N
+ *                      measurementStartedAt을 N시간 전으로 저장(120이면 5일 경과 시험)
+ *   --el confirm_recheck_seconds N
+ *                      확인 알림 재확인 간격을 N초로 줄인다(0이면 기본 10분으로 되돌림)
+ *   --es trigger_override on|off|auto
+ *                      트리거 충족을 강제로 켜기/끄기/정상 판정으로 되돌리기(수집 서비스가 돌아야 반영)
+ *   --ez select_target true
+ *                      시험용 목표 자세(후보 c-debug)를 넣는다(참여자 ID가 있어야 저장됨)
+ *
+ * 주의: 서버 주소·키가 주입된 빌드(gradle.properties 설정)에서는 "지금 동기화"와 sync_now가 로컬 샘플·이벤트를
+ * 실제 서버로 올린다. 시험용 참여자 ID와 서버 담당자(C)와의 합의 없이 누르지 않는다. 주소·키가 없으면 요청 없이 끝난다.
  */
 class DebugActivity : Activity() {
 
@@ -75,6 +98,9 @@ class DebugActivity : Activity() {
     // 저장된 샘플·이벤트 수와 최근 이벤트. DB를 읽어야 해서 1초마다 따로 갱신한다.
     private var dbSampleCount = 0
     private var dbEventCount = 0
+    private var sampleSync = SyncCounts(0, 0, 0)
+    private var eventSync = SyncCounts(0, 0, 0)
+    private var measurementStartedAt: String? = null
     private var latestEvents: List<EventEntity> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -110,6 +136,24 @@ class DebugActivity : Activity() {
             },
             "단계 전환" to { scope.launch { DebugTestSetup.cyclePhase(this@DebugActivity) } },
             "DB 비우기" to { scope.launch { DebugTestSetup.clearDb(this@DebugActivity) } }
+        ))
+        root.addView(buttonRow(
+            "지금 동기화(실서버 가능)" to {
+                SyncScheduler.syncNow(this, ExistingWorkPolicy.REPLACE)
+                toast("동기화를 예약했습니다(네트워크 연결 시 실행)")
+            },
+            "측정 시작 120시간 전" to { setMeasurementStartedHoursAgo(120) },
+            "확인 알림 시험" to { showConfirmationNotification() }
+        ))
+        root.addView(buttonRow(
+            "목표 자세 넣기" to { selectDebugTarget() },
+            "재확인 15초" to { setRecheckSeconds(15) },
+            "재확인 기본" to { setRecheckSeconds(0) }
+        ))
+        root.addView(buttonRow(
+            "트리거 강제 켬" to { DeviceInputs.triggerOverride.value = true },
+            "트리거 강제 끔" to { DeviceInputs.triggerOverride.value = false },
+            "트리거 정상" to { DeviceInputs.triggerOverride.value = null }
         ))
         root.addView(buttonRow(
             "알람 시험 2분/5분" to { startTempWindow(2, 5) },
@@ -153,9 +197,19 @@ class DebugActivity : Activity() {
     private fun handleIntent(intent: Intent) {
         if (intent.getBooleanExtra(EXTRA_START, false)) startCollecting()
         if (intent.getBooleanExtra(EXTRA_STOP, false)) CollectionService.stop(this)
+        if (intent.getBooleanExtra(EXTRA_CONFIRM_NOTIFICATION, false)) showConfirmationNotification()
+        (intent.extras?.get(EXTRA_CONFIRM_RECHECK_SECONDS) as? Number)?.let { setRecheckSeconds(it.toLong()) }
+        when (intent.getStringExtra(EXTRA_TRIGGER_OVERRIDE)) {
+            "on" -> DeviceInputs.triggerOverride.value = true
+            "off" -> DeviceInputs.triggerOverride.value = false
+            "auto" -> DeviceInputs.triggerOverride.value = null
+        }
+        if (intent.getBooleanExtra(EXTRA_SELECT_TARGET, false)) selectDebugTarget()
         if (intent.getBooleanExtra(EXTRA_TEST_SETUP, false)) {
             scope.launch { DebugTestSetup.applyTestSettings(this@DebugActivity) }
         }
+        if (intent.getBooleanExtra(EXTRA_SYNC_NOW, false)) SyncScheduler.syncNow(this, ExistingWorkPolicy.REPLACE)
+        (intent.extras?.get(EXTRA_MEASUREMENT_STARTED_HOURS_AGO) as? Number)?.let { setMeasurementStartedHoursAgo(it.toLong()) }
         val alarmStart = intent.getIntExtra(EXTRA_ALARM_START_MIN, 0)
         val alarmEnd = intent.getIntExtra(EXTRA_ALARM_END_MIN, 0)
         if (alarmStart > 0 || alarmEnd > 0) startTempWindow(alarmStart, alarmEnd)
@@ -171,6 +225,14 @@ class DebugActivity : Activity() {
             "here" -> setHome(HomeTarget.HERE)
             "other" -> setHome(HomeTarget.OTHER)
             "clear" -> setHome(HomeTarget.CLEAR)
+        }
+    }
+
+    private fun setMeasurementStartedHoursAgo(hours: Long) {
+        scope.launch {
+            val at = UtcTime.format(Instant.now().minus(Duration.ofHours(hours)))
+            settings.update { it.copy(measurementStartedAt = at) }
+            toast("measurementStartedAt = $at")
         }
     }
 
@@ -262,6 +324,26 @@ class DebugActivity : Activity() {
         scope.launch { geofence.sync() }
     }
 
+    /** 상태 머신을 거치지 않고 확인 알림(채널·문구·탭 시 앱 열림)만 시험한다. 앱이 보이는 중이어도 띄운다. */
+    private fun showConfirmationNotification() {
+        if (!ConfirmationNotifier(this).show()) toast("알림을 띄우지 못했습니다(앱 알림 또는 '개입 확인' 채널이 꺼져 있음)")
+    }
+
+    /** 재확인 간격을 [seconds]초로 덮어쓴다. 0 이하면 기본값(10분)으로 되돌린다. */
+    private fun setRecheckSeconds(seconds: Long) {
+        ConfirmationRecheck.overrideMs = if (seconds > 0) seconds * 1000 else null
+        toast("재확인 간격: ${ConfirmationRecheck.intervalMs / 1000}초")
+    }
+
+    /** 확인 상태를 만들 수 있게 시험용 목표 자세를 AppCore에 넣는다(참여자 ID가 없으면 무시된다). */
+    private fun selectDebugTarget() {
+        scope.launch {
+            AppCoreProvider.get(this@DebugActivity)
+                .dispatch(AppCommand.CandidateSelected("c-debug", GravityVector(0.0, 0.0, 9.8)))
+            toast("목표 자세 c-debug를 넣었습니다")
+        }
+    }
+
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 
     // ---- 화면 갱신 ----
@@ -269,7 +351,12 @@ class DebugActivity : Activity() {
     override fun onStart() {
         super.onStart()
         scope.launch { geofence.sync() } // 설정 화면에서 권한을 바꾸고 돌아온 경우를 반영한다
-        scope.launch { settings.settings.collect { home = it.homeLocation } }
+        scope.launch {
+            settings.settings.collect {
+                home = it.homeLocation
+                measurementStartedAt = it.measurementStartedAt
+            }
+        }
         startDistanceUpdates()
         scope.launch {
             val db = AppDatabase.getInstance(this@DebugActivity)
@@ -277,6 +364,16 @@ class DebugActivity : Activity() {
                 dbSampleCount = db.sensorSampleDao().countAll()
                 dbEventCount = db.eventDao().countAll()
                 latestEvents = db.eventDao().latest(5)
+                sampleSync = SyncCounts(
+                    db.sensorSampleDao().countByStatus(SyncStatus.PENDING),
+                    db.sensorSampleDao().countByStatus(SyncStatus.SYNCED),
+                    db.sensorSampleDao().countByStatus(SyncStatus.CONFLICT)
+                )
+                eventSync = SyncCounts(
+                    db.eventDao().count(SyncStatus.PENDING),
+                    db.eventDao().count(SyncStatus.SYNCED),
+                    db.eventDao().count(SyncStatus.CONFLICT)
+                )
                 delay(1_000)
             }
         }
@@ -339,6 +436,13 @@ class DebugActivity : Activity() {
             appendLine("  다음 종료: ${alarms.endAtMs?.let { alarmClock.format(Date(it)) } ?: "예약 없음"}")
             appendLine("  종류: ${if (alarms.startAtMs == null) "-" else if (alarms.exact) "정확" else "근사"}" +
                 "  (정확한 알람 허용: ${yesNo(ServiceAlarms.canScheduleExact(this@DebugActivity))})")
+            appendLine("확인 알림 가능: ${yesNo(ConfirmationNotifier(this@DebugActivity).canNotify())}  (앱 알림 허용 + 개입 확인 채널)")
+            val recheck = ConfirmationRecheck.status.value
+            val nextCheckSec = recheck.nextCheckAtMs?.let { ((it - now) / 1000).coerceAtLeast(0) }
+            appendLine("세션 상태: ${AppCoreProvider.get(this@DebugActivity).state.value.session}")
+            appendLine("  트리거: ${DeviceInputs.triggerSatisfied.value}  (강제: ${DeviceInputs.triggerOverride.value ?: "정상 판정"})")
+            appendLine("  재알림 ${recheck.renotifications}/${ConfirmationRecheck.MAX_RENOTIFICATIONS}회  " +
+                "다음 확인까지 ${nextCheckSec?.let { "${it}초" } ?: "-"}  (간격 ${ConfirmationRecheck.intervalMs / 1000}초)")
             appendLine()
             appendLine("중력 x/y/z (m/s²)")
             appendLine(if (g == null) "  없음" else "  %.2f / %.2f / %.2f".format(g.x, g.y, g.z))
@@ -385,6 +489,10 @@ class DebugActivity : Activity() {
             appendLine("  보류 중 샘플: ${rec.heldSamples}  (화면 꺼짐 후 30초 유예)")
             appendLine("  이번 실행 저장: 샘플 ${rec.savedSamples}, 이벤트 ${rec.savedEvents}")
             appendLine("  DB 전체: 샘플 ${dbSampleCount}, 이벤트 ${dbEventCount}")
+            appendLine("서버 동기화 (대기/완료/충돌)")
+            appendLine("  샘플: ${sampleSync.pending} / ${sampleSync.synced} / ${sampleSync.conflict}")
+            appendLine("  이벤트: ${eventSync.pending} / ${eventSync.synced} / ${eventSync.conflict}")
+            appendLine("  측정 시작(measurementStartedAt): ${measurementStartedAt ?: "없음"}")
             appendLine("  최근 이벤트")
             if (latestEvents.isEmpty()) {
                 appendLine("    없음")
@@ -393,6 +501,8 @@ class DebugActivity : Activity() {
             }
         }
     }
+
+    private data class SyncCounts(val pending: Int, val synced: Int, val conflict: Int)
 
     private fun yesNo(value: Boolean) = if (value) "있음" else "없음"
 
@@ -404,11 +514,17 @@ class DebugActivity : Activity() {
         private const val REQ_BACKGROUND = 3
         const val EXTRA_START = "start"
         const val EXTRA_STOP = "stop"
+        const val EXTRA_CONFIRM_NOTIFICATION = "confirm_notification"
+        const val EXTRA_CONFIRM_RECHECK_SECONDS = "confirm_recheck_seconds"
+        const val EXTRA_TRIGGER_OVERRIDE = "trigger_override"
+        const val EXTRA_SELECT_TARGET = "select_target"
         const val EXTRA_HOME = "home"
         const val EXTRA_TEST_SETUP = "test_setup"
         const val EXTRA_PHASE = "phase"
         const val EXTRA_CLEAR_DB = "clear_db"
         const val EXTRA_ALARM_START_MIN = "alarm_start_min"
         const val EXTRA_ALARM_END_MIN = "alarm_end_min"
+        const val EXTRA_SYNC_NOW = "sync_now"
+        const val EXTRA_MEASUREMENT_STARTED_HOURS_AGO = "measurement_started_hours_ago"
     }
 }

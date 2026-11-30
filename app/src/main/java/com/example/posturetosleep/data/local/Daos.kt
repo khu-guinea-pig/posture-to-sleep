@@ -39,6 +39,29 @@ interface SensorSampleDao {
 
     @Query("SELECT COUNT(*) FROM sensor_sample WHERE syncStatus = :status AND collectionPhase = :phase")
     suspend fun count(status: SyncStatus, phase: CollectionPhase): Int
+
+    @Query("SELECT COUNT(*) FROM sensor_sample WHERE syncStatus = :status")
+    suspend fun countByStatus(status: SyncStatus): Int
+
+    /** 한 참여자의 특정 단계 샘플 수. 측정 완료 판정에 쓴다. */
+    @Query(
+        "SELECT COUNT(*) FROM sensor_sample " +
+            "WHERE participantId = :participantId AND syncStatus = :status AND collectionPhase = :phase"
+    )
+    suspend fun countFor(participantId: String, status: SyncStatus, phase: CollectionPhase): Int
+
+    /** 한 참여자의 특정 단계 샘플 중 [beforeUtc](UtcTime 형식) 이전에 기록된 것의 수. 문자열 정렬이 시간순과 같다. */
+    @Query(
+        "SELECT COUNT(*) FROM sensor_sample " +
+            "WHERE participantId = :participantId AND syncStatus = :status AND collectionPhase = :phase " +
+            "AND occurredAt < :beforeUtc"
+    )
+    suspend fun countBefore(
+        participantId: String,
+        status: SyncStatus,
+        phase: CollectionPhase,
+        beforeUtc: String
+    ): Int
 }
 
 @Dao
@@ -70,6 +93,14 @@ interface EventDao {
 
     @Query("SELECT COUNT(*) FROM event WHERE syncStatus = :status")
     suspend fun count(status: SyncStatus): Int
+
+    /** 전송 상태와 상관없이 한 참여자의 특정 종류 이벤트 수. */
+    @Query("SELECT COUNT(*) FROM event WHERE participantId = :participantId AND eventType = :type")
+    suspend fun countOfType(participantId: String, type: EventType): Int
+
+    /** [sinceUtc](UtcTime 형식) 이후에 기록된 특정 종류 이벤트. 문자열 정렬이 시간순과 같다. */
+    @Query("SELECT * FROM event WHERE eventType = :type AND occurredAt >= :sinceUtc")
+    suspend fun ofTypeSince(type: EventType, sinceUtc: String): List<EventEntity>
 }
 
 @Dao
