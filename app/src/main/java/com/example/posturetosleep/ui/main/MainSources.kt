@@ -15,6 +15,9 @@ import java.util.Locale
 fun interface TargetPostureSource {
     /** 선택한 목표 자세의 표시 이름. 없으면 null. */
     fun selectedLabel(): String?
+
+    /** 후보가 준비됐는데 아직 직접 고르지 않았으면 true(홈 안내 카드). */
+    fun candidatesReady(): Boolean = false
 }
 
 /**
@@ -23,8 +26,16 @@ fun interface TargetPostureSource {
  */
 class AppCoreTargetPosture(
     private val core: AppCore,
-    private val labelOf: (String) -> String? = { null }
+    private val labelOf: (String) -> String? = { null },
+    /** 수집 서비스가 꺼져 있으면 `AppState.phase`가 비므로 main 단계 캐시로 보조한다. */
+    private val cachedPhase: () -> com.example.posturetosleep.core.ExperimentPhase? = { null }
 ) : TargetPostureSource {
+    override fun candidatesReady(): Boolean {
+        val st = core.state.value
+        return com.example.posturetosleep.ui.candidate.CandidateReadyRules
+            .showHomeCard(st.phase ?: cachedPhase(), st.selectedTarget?.isExplicit == true)
+    }
+
     override fun selectedLabel(): String? {
         val target = core.state.value.selectedTarget ?: return null
         val name = labelOf(target.candidateId) ?: "목표 자세"

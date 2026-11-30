@@ -3,6 +3,7 @@ package com.example.posturetosleep.ui.onboarding
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.Sensor
@@ -10,6 +11,7 @@ import android.hardware.SensorManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import android.widget.Toast
 import com.example.posturetosleep.data.local.DEFAULT_HOME_RADIUS_METERS
 import com.example.posturetosleep.data.local.HomeLocation
@@ -83,7 +85,8 @@ object PermissionRules {
  * - 알림: Android 13 이상 `POST_NOTIFICATIONS`.
  * - 다른 앱 위 표시: 시스템 설정 화면("다른 앱 위에 표시")을 연다. 돌아오면 상태를 다시 그린다.
  * - 흑백: 앱이 요청할 수 없다(연구자가 PC로 부여). 상태만 보여 준다.
- * - 집 위치: 현재 위치를 한 번 읽어 main `LocalSettings.homeLocation`(반경 100m)에 저장하고 main 지오펜스를 다시 맞춘다.
+ * - 집 위치: "현재 위치를 집으로" 또는 "주소로 찾기"([HomeAddressSearch])로 고른 좌표를 main
+ *   `LocalSettings.homeLocation`(반경 100m)에 저장하고 main 지오펜스를 다시 맞춘다. 저장한 뒤에도 바꿀 수 있다.
  *   좌표는 기기 안에만 두고 화면·로그에 남기지 않는다.
  * 시스템 창의 결과는 Activity가 [notifyChanged]로 알려 준다.
  */
@@ -122,7 +125,7 @@ class AndroidPermissions(
         PermissionItem.NOTIFICATIONS ->
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 requestRuntime(Manifest.permission.POST_NOTIFICATIONS, REQ_NOTIFICATIONS)
-        PermissionItem.HOME_LOCATION -> saveHomeHere()
+        PermissionItem.HOME_LOCATION -> chooseHomeMethod()
         PermissionItem.OVERLAY -> openOverlaySettings()
         else -> false
     }
@@ -180,6 +183,36 @@ class AndroidPermissions(
         return true
     }
 
+    /** 집 위치를 정하는 방법 고르기: 지금 있는 곳 또는 주소 검색(현재 위치가 아닌 곳). */
+    private fun chooseHomeMethod(): Boolean {
+        if (savingHome) return false
+        AlertDialog.Builder(activity)
+            .setTitle("집 위치 정하기")
+            .setMessage("지금 집에 있다면 '현재 위치', 다른 곳에서 정한다면 '주소로 찾기'를 골라 주세요.")
+            .setPositiveButton("주소로 찾기") { _, _ ->
+                Log.i(TAG, "집 위치: 주소로 찾기 선택")
+                addressSearch.open()
+            }
+            .setNeutralButton("현재 위치") { _, _ ->
+                Log.i(TAG, "집 위치: 현재 위치 선택")
+                saveHomeHere()
+            }
+            .setNegativeButton("취소", null)
+            .show()
+        return true
+    }
+
+    private val addressSearch by lazy {
+        HomeAddressSearch(
+            activity,
+            launch = { block -> scope.launch { block() } },
+            toast = ::toast
+        ) { picked ->
+            Log.i(TAG, "집 위치: 주소 검색 결과 선택")
+            scope.launch { storeHome(picked.latitude, picked.longitude, "주소로 찾은 '${picked.label}'을(를) 집으로 저장했어요", "주소") }
+        }
+    }
+
     @SuppressLint("MissingPermission") // 바로 위에서 정확한 위치 권한을 확인한다.
     private fun saveHomeHere(): Boolean {
         if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) {
@@ -198,15 +231,7 @@ class AndroidPermissions(
                     toast("현재 위치를 확인하지 못했어요. 위치를 켜고 다시 시도해 주세요.")
                     return@launch
                 }
-                settingsStore.update {
-                    it.copy(homeLocation = HomeLocation(here.latitude, here.longitude,
-                        it.homeLocation?.radiusMeters ?: DEFAULT_HOME_RADIUS_METERS))
-                }
-                homeSavedHere = true
-                toast("지금 위치를 집으로 저장했어요(반경 ${DEFAULT_HOME_RADIUS_METERS}m, 기기에만 저장).")
-                notifyChanged()
-                // main 지오펜스를 새 집 위치로 다시 등록한다(권한이 모자라면 main이 등록하지 않고 UNKNOWN으로 둔다).
-                GeofenceController(app, settingsStore).sync(force = true)
+                storeHome(here.latitude, here.longitude, "현재 위치를 집으로 저장했어요", "현재 위치")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -216,6 +241,27 @@ class AndroidPermissions(
             }
         }
         return true
+    }
+
+    /**
+     * 집 좌표를 main 설정에 저장하고(반경은 기존 값, 없으면 100m) main 지오펜스를 다시 맞춘다.
+     * 권한이 모자라면 main이 지오펜스를 등록하지 않고 집 안 여부를 UNKNOWN으로 둔다.
+     */
+    private suspend fun storeHome(latitude: Double, longitude: Double, message: String, method: String) {
+        try {
+            settingsStore.update {
+                it.copy(homeLocation = HomeLocation(latitude, longitude, it.homeLocation?.radiusMeters ?: DEFAULT_HOME_RADIUS_METERS))
+            }
+            homeSavedHere = true
+            Log.i(TAG, "집 위치 저장: $method") // 좌표는 남기지 않는다
+            toast("$message(반경 ${DEFAULT_HOME_RADIUS_METERS}m, 기기에만 저장).")
+            notifyChanged()
+            GeofenceController(app, settingsStore).sync(force = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            toast("집 위치를 저장하지 못했어요. 다시 시도해 주세요.")
+        }
     }
 
     private fun granted(permission: String) = app.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
@@ -236,6 +282,7 @@ class AndroidPermissions(
     }
 
     companion object {
+        private const val TAG = "PTS-B"
         const val REQ_LOCATION = 4101
         const val REQ_BACKGROUND_LOCATION = 4102
         const val REQ_NOTIFICATIONS = 4103

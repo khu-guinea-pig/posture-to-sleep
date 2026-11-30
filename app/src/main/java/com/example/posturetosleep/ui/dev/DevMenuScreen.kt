@@ -70,6 +70,13 @@ class DevMenuScreen(
                 addView(valueRow("빌드", "디버그"))
             }, DesignKit.cardParams(c))
 
+            // 후보 준비 알림의 모양과 누른 뒤 이동(후보 목록)을 지금 확인한다. 실제 조건 판단·기록과는 무관하다.
+            addView(DesignKit.outlineButton(c, "후보 준비 알림 미리 보기") {
+                val shown = com.example.posturetosleep.ui.candidate.CandidateReadyNotifier.show(c)
+                android.widget.Toast.makeText(c, if (shown) "알림을 보냈어요. 알림을 눌러 이동을 확인해 보세요." else "알림 권한이 없어요.",
+                    android.widget.Toast.LENGTH_SHORT).show()
+            }, DesignKit.buttonParams(c))
+
             for ((section, entries) in DevMenuModel.sections()) {
                 addView(DesignKit.sectionTitle(c, section.title))
                 addView(DesignKit.card(c).apply {

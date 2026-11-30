@@ -16,8 +16,8 @@ import java.util.Locale
  * 목표 취침·기상 시각 입력 화면(B, 레퍼런스 4번 "수면 일정").
  * - [onboarding] = true: 최초 실행. 두 시각을 모두 넣어야 완료할 수 있다(기본값 없음, US-01).
  * - [onboarding] = false: 설정 화면. 저장한 값을 불러와 수정한다.
- * 요일별 목표 취침 시각은 선택 입력이며 비워 두면 공통 시각을 쓴다. main 계약은 공통 시각 한 쌍만 저장하므로
- * 일반 경로에서는 숨긴다([showWeekday], A/C 합의 전까지).
+ * 요일별 목표 취침 시각은 선택 입력이며 비워 두면 공통 시각을 쓴다. 요일별 값은 B 화면 전용 저장에 두고
+ * B 화면(목표 시각 안내·화면 가림 목표 등)에만 쓴다. A의 트리거·수집 구간은 공통 시각을 따른다([LocalSettingsBedtimeStore]).
  * 레퍼런스의 요일별 켜기/끄기 토글은 문서(US-01)와 맞지 않아 넣지 않는다(11-29 결정).
  *
  * 2단계(11-29): 모양만 새 디자인으로 바꿨다. 모델·검증·저장([BedtimeSettings], [store])과 입력 동작은 그대로다.
@@ -35,11 +35,8 @@ class BedtimeSettingsScreen(
     private val onBack: (() -> Unit)? = null,
     /** 7단계: 회전 전 입력 중이던 값(저장하지 않은 draft). 없으면 저장소 값으로 시작. */
     initialDraft: BedtimeSettings? = null,
-    /**
-     * 요일별 목표 취침 시각 입력을 보일지. main `LocalSettings`는 공통 시각 한 쌍만 저장하고 A의 트리거·수집도
-     * 그 값만 쓰므로 기본은 숨긴다(요일별 값은 A/C 합의 항목). 모델·검증 코드는 그대로 둔다.
-     */
-    private val showWeekday: Boolean = false,
+    /** 요일별 목표 취침 시각 입력을 보일지(기본: 보임, 11-30 사용자 결정으로 복원). */
+    private val showWeekday: Boolean = true,
     private val onDone: (BedtimeSettings) -> Unit
 ) {
     private var draft = initialDraft ?: store.load()

@@ -60,6 +60,15 @@ class HomeDashboardScreen(
             setPadding(0, DesignTokens.dp(c, 4f), 0, DesignTokens.dp(c, 20f))
         })
 
+        // 자세 후보가 준비됐는데 아직 직접 고르지 않았으면 안내(누르면 후보 목록)
+        if (target.candidatesReady()) {
+            content.addView(DesignKit.card(c).apply {
+                addView(DesignKit.text(c, "자세 후보가 준비됐어요", DesignTokens.Type.BODY, Palette.PRIMARY, bold = true))
+                addView(DesignKit.listRow(c, "목표 자세 고르기", "고르지 않으면 가장 자주 쓴 자세로 진행해요.",
+                    leading = LineIconDrawable.view(c, LineIconDrawable.Icon.BED)) { onOpenCandidates() })
+            }, DesignKit.cardParams(c))
+        }
+
         content.addView(targetCard(summary), DesignKit.cardParams(c))
 
         // 실험 진행 현황: 단계(main AppState·단계 캐시), 진행 일수는 준비 중

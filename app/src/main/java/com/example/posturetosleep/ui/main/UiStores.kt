@@ -76,7 +76,7 @@ object UiStores {
             NotConnectedCandidates
         }
         return Stores(
-            bedtime = LocalSettingsBedtimeStore(mirror),
+            bedtime = LocalSettingsBedtimeStore(mirror, prefs),
             onboarding = LocalOnboardingStore(mirror, prefs),
             settings = mirror,
             settingsStore = settingsStore,

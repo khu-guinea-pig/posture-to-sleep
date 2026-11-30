@@ -70,8 +70,10 @@ class PermissionsScreen(
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.END
             addView(badge)
-            if (state == PermissionState.NEEDED) {
-                addView(DesignKit.text(c, "설정", DesignTokens.Type.CAPTION, Palette.PRIMARY, bold = true).apply {
+            // 집 위치는 저장한 뒤에도 바꿀 수 있다(이사·잘못 저장).
+            val changeHome = item == PermissionItem.HOME_LOCATION && state == PermissionState.GRANTED
+            if (state == PermissionState.NEEDED || changeHome) {
+                addView(DesignKit.text(c, if (changeHome) "변경" else "설정", DesignTokens.Type.CAPTION, Palette.PRIMARY, bold = true).apply {
                     setPadding(0, DesignTokens.dp(c, 6f), 0, 0)
                     isClickable = true
                     contentDescription = "${item.title} 설정"

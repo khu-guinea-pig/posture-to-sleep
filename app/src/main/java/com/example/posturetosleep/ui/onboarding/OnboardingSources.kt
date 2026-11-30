@@ -30,8 +30,8 @@ object NotConnectedRegistrar : ParticipantRegistrar {
 
 /** 권한 화면에 보여 줄 항목(문서·역할 기준. "사용량 접근"은 문서에 없어 넣지 않는다). */
 enum class PermissionItem(val title: String, val description: String) {
-    LOCATION("위치 · 집 지오펜스", "집 안에 있을 때만 개입해요. 위치는 기기에만 두고 서버로 보내지 않아요."),
-    HOME_LOCATION("집 위치 설정", "집 중심 좌표(반경 100m)를 기기에 저장해요."),
+    LOCATION("위치 권한 (항상 허용)", "앱이 꺼져 있어도 집에 들어오고 나가는 것을 알 수 있게 해요. 위치는 서버로 보내지 않아요."),
+    HOME_LOCATION("집 위치", "어디가 집인지 정해요(반경 100m). 집 안에 있을 때만 개입하며, 위치는 기기에만 저장해요."),
     NOTIFICATIONS("알림", "취침 시간에 개입을 시작할지 알림으로 물어봐요."),
     OVERLAY("다른 앱 위에 표시", "목표 시간까지 화면을 점진적으로 가려요."),
     GRAYSCALE("흑백 설정", "자세에서 벗어나면 화면을 흑백으로 바꿔요."),

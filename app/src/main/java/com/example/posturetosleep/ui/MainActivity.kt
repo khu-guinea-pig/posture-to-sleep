@@ -15,6 +15,7 @@ import com.example.posturetosleep.core.AppCoreProvider
 import com.example.posturetosleep.data.SupabaseConfig
 import com.example.posturetosleep.sensing.DeviceInputs
 import com.example.posturetosleep.ui.dev.LiveDebugStatus
+import com.example.posturetosleep.ui.candidate.CandidateReadyNotifier
 import com.example.posturetosleep.data.SupabaseExperimentApi
 import com.example.posturetosleep.ui.home.ParticipantNavigator
 import com.example.posturetosleep.ui.home.AppCoreParticipantInfo
@@ -71,6 +72,8 @@ class MainActivity : Activity() {
     private lateinit var permissions: AndroidPermissions
     private lateinit var registrar: ParticipantRegistrar
     private lateinit var stores: UiStores.Stores
+    /** 후보 준비 알림을 눌러 들어왔으면 메인에 들어가자마자 후보 목록을 연다. */
+    private var openCandidatesOnEnter = false
     /** 온보딩 중이면 그 틀. 뒤로 가기를 먼저 넘긴다. */
     private var onboarding: OnboardingHost? = null
     private var phase = AppPhase.ONBOARDING
@@ -101,6 +104,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         appCore = AppCoreProvider.get(this)
         appInterventionSource = AppCoreInterventionSource.get(this)
+        openCandidatesOnEnter = intent?.getBooleanExtra(CandidateReadyNotifier.EXTRA_OPEN_CANDIDATES, false) == true
+        CandidateReadyNotifier.schedule(this) // 후보 준비 확인(B 전용 주기 작업, 이미 있으면 그대로)
         UiStores.get(this).let {
             stores = it
             store = it.bedtime
@@ -180,6 +185,14 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onRetainNonConfigurationInstance(): Any = retained
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(CandidateReadyNotifier.EXTRA_OPEN_CANDIDATES, false)) {
+            if (phase == AppPhase.MAIN) routes.go(AppRoute.CandidateList) else openCandidatesOnEnter = true
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         // 앱 설정 화면 등에서 돌아오면 권한 상태를 다시 그린다.
@@ -253,10 +266,15 @@ class MainActivity : Activity() {
     private fun enterMain(saved: SavedUiState?) {
         phase = AppPhase.MAIN
         onboarding = null
-        shell = MainShell(this, store, AppCoreParticipantInfo(onboardingStore, appCore, stores.cachedPhase), AppCoreTargetPosture(appCore, stores::candidateLabel), main, routes)
+        shell = MainShell(this, store, AppCoreParticipantInfo(onboardingStore, appCore, stores.cachedPhase),
+            AppCoreTargetPosture(appCore, stores::candidateLabel, stores.cachedPhase), main, routes)
         main.listener = { renderMain() }
         if (saved == null) {
             main.resetTo(AppRoute.Home)
+            if (openCandidatesOnEnter) {
+                openCandidatesOnEnter = false
+                routes.go(AppRoute.CandidateList)
+            }
             return
         }
         pendingDrafts = ScreenDrafts(bedtime = saved.bedtimeDraft?.let { StateCodec.decodeBedtime(it) })

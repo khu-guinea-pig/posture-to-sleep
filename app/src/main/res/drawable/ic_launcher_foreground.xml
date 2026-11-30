@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- [B] 앱 아이콘: 밤하늘, 초승달·별, 베개를 베고 누운 사람(취침 전 자세). 108dp 적응형 아이콘, 안전 영역(지름 66dp) 안. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFE9A8"
+        android:pathData="M34,32 Q34,36 38,36 Q34,36 34,40 Q34,36 30,36 Q34,36 34,32 Z M44,23 Q44,26 47,26 Q44,26 44,29 Q44,26 41,26 Q44,26 44,23 Z" />
+    <path
+        android:fillColor="#FFFFD873"
+        android:pathData="M58.44,26.09 A14,14 0 1,0 73.15,44.80 A12,12 0 0,1 58.44,26.09 Z" />
+    <path
+        android:fillColor="#FFB0BAD2"
+        android:pathData="M32,59 L41,59 Q44,59 44,62 L44,62 Q44,65 41,65 L32,65 Q29,65 29,62 L29,62 Q29,59 32,59 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M37,49.5 A5.5,5.5 0 1,1 36.99,49.5 Z" />
+    <path
+        android:fillColor="#FF8C96F5"
+        android:pathData="M43,65 L43,60 Q52,52 62,56.5 Q72,61 82,59.5 L82,65 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M29,65 L79,65 Q82,65 82,68 L82,68 Q82,71 79,71 L29,71 Q26,71 26,68 L26,68 Q26,65 29,65 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M29,71 L32,71 L32,75 L29,75 Z M76,71 L79,71 L79,75 L76,75 Z" />
+</vector>

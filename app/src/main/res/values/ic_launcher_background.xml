@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- [B] 앱 아이콘 배경: 앱의 밤 색(DesignTokens.Palette.NIGHT)과 같다. -->
+    <color name="ic_launcher_background">#FF1E2436</color>
+</resources>
