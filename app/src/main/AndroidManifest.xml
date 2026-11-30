@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Supabase REST 호출 -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -24,8 +25,20 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
+    <!-- [B] 화면 가림·자세 테두리를 다른 앱 위에 표시한다. 참여자가 설정의 "다른 앱 위에 표시"에서 허용한다.
+         창은 터치를 통과시키며(FLAG_NOT_TOUCHABLE) 창 불투명도는 0.8 이하라 아래 앱 사용을 막지 않는다. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- [B] 휴대폰 기본 흑백(접근성 색 보정)을 켜고 끈다. 일반 앱은 받을 수 없어 연구자가 PC로 한 번 부여한다:
+         adb shell pm grant com.example.posturetosleep android.permission.WRITE_SECURE_SETTINGS
+         부여 전에는 흑백을 바꾸지 않는다. 처음 켤 때 원래 설정을 저장하고 세션 종료·앱 시작 때 되돌린다. -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+
     <application
         android:name=".PostureToSleepApp"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity

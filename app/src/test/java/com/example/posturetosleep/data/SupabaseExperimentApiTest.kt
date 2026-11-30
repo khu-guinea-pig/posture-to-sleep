@@ -342,17 +342,6 @@ class SupabaseExperimentApiTest {
         assertEquals(0, server.requestCount)
     }
 
-    @Test
-    fun `B 담당 메서드는 UnsupportedOperationException`() = runBlocking {
-        try {
-            api.registerParticipant("p1", "23:00", "07:00")
-            fail()
-        } catch (e: UnsupportedOperationException) {
-            assertTrue(e.message!!.startsWith("B 담당"))
-        }
-        assertEquals(0, server.requestCount)
-    }
-
     // ---- PhaseSync ----
 
     private class FakeCache(var row: PhaseCacheEntity? = null) : PhaseCacheDao {

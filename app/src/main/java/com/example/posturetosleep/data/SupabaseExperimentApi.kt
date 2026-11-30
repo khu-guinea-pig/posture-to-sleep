@@ -3,6 +3,7 @@ package com.example.posturetosleep.data
 import com.example.posturetosleep.core.BedState
 import com.example.posturetosleep.core.ExperimentPhase
 import com.example.posturetosleep.core.GravityVector
+import com.example.posturetosleep.data.local.UtcTime
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.UUID
@@ -32,7 +33,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 /**
  * Supabase REST(PostgREST)로 [ExperimentApi]를 구현한다. 규칙의 기준은 `docs/data-contract.md` 7.2·7.3절이다.
  *
- * A가 쓰는 [insertSamples]·[insertEvents]·[findSamples]·[findEvents]·[getExperiment]만 구현한다. 나머지는 B 담당이다.
+ * A가 쓰는 [insertSamples]·[insertEvents]·[findSamples]·[findEvents]·[getExperiment]와, B가 쓰는 [registerParticipant]·
+ * [startMeasurement]·[getCandidates]·[selectCandidate](main이 B 담당으로 남긴 자리)를 구현한다.
  * 요청 본문과 응답 본문은 로그·예외 메시지에 넣지 않는다(오류에는 상태 코드와 PostgREST `code`만 담는다).
  */
 class SupabaseExperimentApi(
@@ -40,20 +42,53 @@ class SupabaseExperimentApi(
     private val client: OkHttpClient = defaultClient()
 ) : ExperimentApi {
 
+    /**
+     * `POST /participants`. [targetBedtime]·[wakeTime]은 SQL `time`이 받는 문자열("HH:mm")이다.
+     * 이미 있는 ID면 409/`23505` [ApiException]이다(data-contract 7.2-1, 화면은 다른 ID를 입력하게 안내한다).
+     */
     override suspend fun registerParticipant(participantId: String, targetBedtime: String, wakeTime: String) {
-        throw UnsupportedOperationException("B 담당: registerParticipant")
+        val body = JsonObject(
+            linkedMapOf(
+                "participant_id" to JsonPrimitive(participantId),
+                "target_bedtime" to JsonPrimitive(targetBedtime),
+                "wake_time" to JsonPrimitive(wakeTime)
+            )
+        ).toString().toRequestBody(JSON_MEDIA)
+        execute(Request.Builder().url(endpoint("participants")).header("Prefer", "return=minimal").post(body))
     }
 
+    /**
+     * `POST /rpc/start_measurement`. 서버가 처음 한 번 정한 측정 시작 시각을 [UtcTime] 형식으로 돌려준다.
+     * 다시 불러도 같은 시각이다. 등록되지 않은 ID면 서버가 오류를 내며 [ApiException]이다.
+     */
     override suspend fun startMeasurement(participantId: String): String {
-        throw UnsupportedOperationException("B 담당: startMeasurement")
+        val text = execute(rpc("start_measurement", "p_participant_id" to participantId))
+        return parse { UtcTime.format(UtcTime.parse(Json.parseToJsonElement(text).jsonPrimitive.content)) }
     }
 
+    /**
+     * `GET /posture_candidates?participant_id=eq.<id>`. US-08 기본 순서(빈도 내림차순 → 마지막 관측일 내림차순 →
+     * 후보 ID 오름차순)로 요청한다. 대표 중력은 서버 값 그대로다(크기 변환 없음).
+     */
     override suspend fun getCandidates(participantId: String): List<PostureCandidate> {
-        throw UnsupportedOperationException("B 담당: getCandidates")
+        val url = endpoint("posture_candidates").newBuilder()
+            .addQueryParameter("participant_id", "eq.$participantId")
+            .addQueryParameter("select", CANDIDATE_COLUMNS)
+            .addQueryParameter("order", "frequency.desc,last_observed_on.desc,candidate_id.asc")
+            .build()
+        return execute(Request.Builder().url(url).get()).asArray().map { parse { it.jsonObject.toCandidate() } }
     }
 
+    /**
+     * `POST /rpc/select_posture_candidate`. 서버가 후보 소유권을 검사하고 성공하면 확정된 후보 ID를 돌려준다.
+     * 이 응답 뒤에만 앱 선택 상태를 바꾼다(data-contract 7.2-4). UUID 형식이 아니면 요청 전에 거부한다.
+     */
     override suspend fun selectCandidate(participantId: String, candidateId: String): String {
-        throw UnsupportedOperationException("B 담당: selectCandidate")
+        UUID.fromString(candidateId)
+        val text = execute(
+            rpc("select_posture_candidate", "p_participant_id" to participantId, "p_candidate_id" to candidateId)
+        )
+        return parse { Json.parseToJsonElement(text).jsonObject.str("selected_candidate_id") }
     }
 
     override suspend fun getExperiment(participantId: String): ExperimentSnapshot {
@@ -106,6 +141,11 @@ class SupabaseExperimentApi(
         }
     }
 
+    private fun rpc(name: String, vararg args: Pair<String, String>): Request.Builder {
+        val body = JsonObject(args.associate { (k, v) -> k to JsonPrimitive(v) }).toString().toRequestBody(JSON_MEDIA)
+        return Request.Builder().url(endpoint("rpc/$name")).post(body)
+    }
+
     private fun endpoint(path: String): HttpUrl {
         if (!config.isConfigured) throw ApiNotConfiguredException()
         return (config.baseUrl.trimEnd('/') + "/rest/v1/" + path).toHttpUrl()
@@ -153,6 +193,9 @@ class SupabaseExperimentApi(
         private const val PARTICIPANT_COLUMNS =
             "participant_id,experiment_phase,phase_updated_at,analysis_retry_count," +
                 "analysis_last_error,analysis_last_attempt_at,selected_candidate_id"
+        private const val CANDIDATE_COLUMNS =
+            "candidate_id,participant_id,representative_gravity_x,representative_gravity_y," +
+                "representative_gravity_z,frequency,last_observed_on,analysis_version"
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
@@ -244,6 +287,17 @@ class SupabaseExperimentApi(
                 else -> doubleOrNull
             }
         }
+
+        private fun JsonObject.toCandidate() = PostureCandidate(
+            candidateId = str("candidate_id"),
+            participantId = str("participant_id"),
+            representativeGravity = GravityVector(
+                dbl("representative_gravity_x"), dbl("representative_gravity_y"), dbl("representative_gravity_z")
+            ),
+            frequency = int("frequency"),
+            lastObservedOn = str("last_observed_on"),
+            analysisVersion = str("analysis_version")
+        )
 
         private fun JsonObject.toSnapshot() = ExperimentSnapshot(
             participantId = str("participant_id"),
