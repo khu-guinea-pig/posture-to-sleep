@@ -124,6 +124,14 @@ class AppCoreImpl(
         }
     }
 
+    /** 확인 알림을 놓친 채 조건이 풀렸을 때 호출한다. `CONFIRMATION`일 때만 `IDLE`로 돌리고 이벤트는 기록하지 않는다. */
+    suspend fun expireConfirmation() {
+        mutex.withLock {
+            val participantId = participantId() ?: return@withLock
+            transition(participantId) { s, _ -> SessionMachine.onConfirmationExpired(s) }
+        }
+    }
+
     /** 당일 취소·종료된 세션을 무조건 비운다. 보통은 시점을 스스로 판단하는 [refreshDay]를 쓴다. */
     suspend fun resetForNewDay() {
         mutex.withLock { machine.value = SessionMachine.resetForNewDay(machine.value) }

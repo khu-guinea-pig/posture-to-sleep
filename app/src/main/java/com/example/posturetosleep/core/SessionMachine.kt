@@ -93,6 +93,15 @@ internal object SessionMachine {
         )
     }
 
+    /**
+     * 확인 알림을 놓친 채 트리거 조건이 풀렸을 때 `CONFIRMATION`을 `IDLE`로 해제한다. 사용자가 거절한 것이
+     * 아니므로 이벤트를 기록하지 않고, 거절 후 대기(`retryNotBeforeMs`)도 걸지 않는다.
+     */
+    fun onConfirmationExpired(s: MachineState): Transition? {
+        if (s.session != SessionState.CONFIRMATION) return null
+        return Transition(state = s.copy(session = SessionState.IDLE), events = emptyList())
+    }
+
     /** 종료된 세션을 비우고 새 날의 트리거를 받을 수 있게 한다. */
     fun resetForNewDay(s: MachineState): MachineState =
         if (s.session == SessionState.CANCELLED_TODAY || s.session == SessionState.CLOSED) {

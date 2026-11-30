@@ -149,7 +149,7 @@ class CollectionService : Service() {
                     .collect { DeviceInputs.session.value = it }
             }
             // 확인 상태인데 앱이 백그라운드이면 알림으로 알린다(로직은 notification 패키지)
-            confirmationNotifications.start(this, core.state.map { it.session }.distinctUntilChanged())
+            confirmationNotifications.start(this, core.state.map { it.session }.distinctUntilChanged(), core::expireConfirmation)
 
             while (isActive) {
                 val tickAt = SystemClock.elapsedRealtime()
@@ -192,7 +192,7 @@ class CollectionService : Service() {
                     )
                 )
                 DeviceInputs.triggerStatus.value = trigger
-                DeviceInputs.triggerSatisfied.value = trigger.satisfied
+                DeviceInputs.triggerSatisfied.value = DeviceInputs.triggerOverride.value ?: trigger.satisfied
                 if (trigger.satisfied != lastTriggerSatisfied) {
                     lastTriggerSatisfied = trigger.satisfied
                     Log.i(TAG, if (trigger.satisfied) "트리거 충족" else "트리거 해제: ${trigger.blocked?.label}")
