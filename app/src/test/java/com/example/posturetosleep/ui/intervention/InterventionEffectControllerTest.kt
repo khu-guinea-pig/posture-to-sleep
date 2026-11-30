@@ -128,10 +128,32 @@ class InterventionEffectControllerTest {
         c.onSessionChanged(SessionState.ACTIVE)
         val resumed = c.stateAt(duration)
         assertTrue(resumed.effectsOn)
-        assertEquals(GUIDING, resumed.stage) // [시험안] 재개 후 GUIDING
-        assertEquals(0.0, resumed.obscureProgress, eps)
+        assertEquals(OBSCURING, resumed.stage) // [main 기준] 재개해도 단계는 유지
+        assertEquals(0.0, resumed.obscureProgress, eps) // 가림은 0부터(다시 시작 전)
         assertEquals(1.0, resumed.saturation, eps) // 새 자세 판정 전까지 원래 채도
         assertNull(resumed.angleDegrees)
+        assertFalse(c.onHoldCompleted(duration)) // 이미 2단계: 유지 완료로 다시 시작하지 않는다
+        assertTrue(c.restartObscuring(duration, duration))
+        assertEquals(0.5, c.stateAt(duration + duration / 2).obscureProgress, eps)
+        assertFalse(c.restartObscuring(duration, duration)) // 한 번만
+    }
+
+    @Test fun pauseInStageOneResumesInStageOne() {
+        val c = activeController()
+        c.onSessionChanged(SessionState.PAUSED)
+        c.onSessionChanged(SessionState.ACTIVE)
+        assertEquals(GUIDING, c.stateAt(0).stage)
+        assertFalse(c.restartObscuring(0, duration))
+    }
+
+    @Test fun newSessionAfterEndStartsInStageOne() {
+        val c = activeController()
+        c.onHoldCompleted(0)
+        c.onSessionChanged(SessionState.CLOSED)
+        c.onSessionChanged(SessionState.IDLE)
+        c.onSessionChanged(SessionState.CONFIRMATION)
+        c.onSessionChanged(SessionState.ACTIVE)
+        assertEquals(GUIDING, c.stateAt(0).stage)
     }
 
     @Test fun cancelAndCloseReleaseEffects() {

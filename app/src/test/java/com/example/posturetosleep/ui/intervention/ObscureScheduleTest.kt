@@ -53,8 +53,8 @@ class ObscureScheduleTest {
         assertEquals(0.25, c.stateAt(1_000 + min(5)).obscureProgress, 1e-9)
         c.onSessionChanged(SessionState.PAUSED); c.onSessionChanged(SessionState.ACTIVE)
         assertEquals(0.0, c.stateAt(2_000_000).obscureProgress, 0.0)        // 재개: 진행률 0
-        assertEquals(InterventionStage.GUIDING, c.stateAt(2_000_000).stage)
-        assertTrue(c.onHoldCompleted(2_000_000, 10_000))
+        assertEquals(InterventionStage.OBSCURING, c.stateAt(2_000_000).stage) // [main 기준] 단계 유지
+        assertTrue(c.restartObscuring(2_000_000, 10_000))                   // 재개 시각부터 새 기간으로
         assertEquals(0.5, c.stateAt(2_005_000).obscureProgress, 1e-9)
     }
 

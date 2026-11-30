@@ -16,6 +16,8 @@ import com.example.posturetosleep.data.SupabaseConfig
 import com.example.posturetosleep.sensing.DeviceInputs
 import com.example.posturetosleep.ui.dev.LiveDebugStatus
 import com.example.posturetosleep.ui.candidate.CandidateReadyNotifier
+import com.example.posturetosleep.notification.ConfirmationNotification
+import com.example.posturetosleep.core.SessionState
 import com.example.posturetosleep.data.SupabaseExperimentApi
 import com.example.posturetosleep.ui.home.ParticipantNavigator
 import com.example.posturetosleep.ui.home.AppCoreParticipantInfo
@@ -148,6 +150,8 @@ class MainActivity : Activity() {
                 obscure = { retained.interventionDriver?.lastFrame?.effect?.obscureProgress }
             ))
 
+        handleConfirmationIntent(intent) // 확인 알림을 눌러 열었으면(새로 열림)
+
         val saved = runCatching { savedInstanceState?.let { readSaved(it) } }.getOrNull()
         if (saved == null) {
             startOnboarding(null) // 새로 시작(또는 깨진 값): 스플래시부터
@@ -191,6 +195,23 @@ class MainActivity : Activity() {
         if (intent.getBooleanExtra(CandidateReadyNotifier.EXTRA_OPEN_CANDIDATES, false)) {
             if (phase == AppPhase.MAIN) routes.go(AppRoute.CandidateList) else openCandidatesOnEnter = true
         }
+        handleConfirmationIntent(intent) // 이미 열려 있던 앱(SINGLE_TOP)
+    }
+
+    /**
+     * main 확인 알림(PR #22)을 눌러 열렸을 때. 확인 카드를 띄우는 기준은 세션 상태(`CONFIRMATION`)이고 개입 층이 모든 화면
+     * 위에서 그 상태를 그리므로, 여기서는 보조 신호로 개입 층을 바로 한 번 다시 그리고, 그 사이 확인 대기가 해제됐으면
+     * (재확인 해제·응답 완료) 안내만 보여 준다. 회전으로 다시 처리하지 않도록 extra를 지운다.
+     */
+    private fun handleConfirmationIntent(intent: android.content.Intent?) {
+        if (intent?.getBooleanExtra(ConfirmationNotification.EXTRA_OPEN_CONFIRMATION, false) != true) return
+        intent.removeExtra(ConfirmationNotification.EXTRA_OPEN_CONFIRMATION)
+        intervention.layer.post { intervention.tick() }
+        intervention.layer.postDelayed({
+            if (!isFinishing && appCore.state.value.session != SessionState.CONFIRMATION &&
+                appCore.state.value.session != SessionState.ACTIVE
+            ) Toast.makeText(this, "개입 확인 시간이 지났어요. 조건이 다시 맞으면 알려 드릴게요.", Toast.LENGTH_LONG).show()
+        }, CONFIRMATION_SETTLE_MS)
     }
 
     override fun onResume() {
@@ -343,5 +364,7 @@ class MainActivity : Activity() {
     private companion object {
         /** 첫 화면에서 두 번째 뒤로 가기를 받아 주는 시간. */
         const val EXIT_WINDOW_MS = 2_000L
+        /** 알림으로 열린 뒤 저장된 세션 복구를 기다리는 시간(앱이 새로 뜬 경우). */
+        const val CONFIRMATION_SETTLE_MS = 1_500L
     }
 }

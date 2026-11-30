@@ -84,7 +84,12 @@ class InterventionPresenter(
                 guidance.clear()
             }
         }
+        // [main 기준·US-07] 2단계에서 재개하면 단계는 그대로, 가림은 재개 시각부터 목표 취침 시각까지 0%부터 다시.
+        if (previous == SessionState.PAUSED && state == SessionState.ACTIVE) {
+            this.sessionTarget?.let { controller.restartObscuring(nowMs, ObscureSchedule.durationMs(nowWall, it)) }
+        }
     }
+
 
     /**
      * [PostureDeviation] 판정값(20 = 경계). 채도([SaturationCurve])와 단계식 알림([PostureAlertTracker])을 함께 계산한다.

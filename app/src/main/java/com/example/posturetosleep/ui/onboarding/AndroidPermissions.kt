@@ -18,6 +18,7 @@ import com.example.posturetosleep.data.local.HomeLocation
 import com.example.posturetosleep.data.local.LocalSettingsStore
 import com.example.posturetosleep.location.GeofenceController
 import com.example.posturetosleep.location.await
+import com.example.posturetosleep.notification.ConfirmationNotifier
 import com.example.posturetosleep.ui.intervention.SystemGrayscaleOutput
 import com.example.posturetosleep.ui.settings.LocalSettingsMirror
 import com.google.android.gms.location.LocationServices
@@ -82,7 +83,9 @@ object PermissionRules {
 /**
  * 일반 경로의 권한 상태·요청. main Manifest에 선언된 권한만 요청하고 Manifest는 바꾸지 않는다.
  * - 위치: 정확한 위치 → 백그라운드 위치 순으로 요청(지오펜스 조건).
- * - 알림: Android 13 이상 `POST_NOTIFICATIONS`.
+ * - 알림: Android 13 이상 `POST_NOTIFICATIONS`를 요청한다. 상태는 main 확인 알림과 같은 기준
+ *   ([ConfirmationNotifier.canNotify]: 앱 알림 허용 + "개입 확인" 채널 켜짐)으로 보여 주고, 권한은 있는데 알림이 꺼져 있으면
+ *   앱 알림 설정 화면을 연다. 권한이 없으면 main이 알림을 조용히 건너뛴다(PR #22).
  * - 다른 앱 위 표시: 시스템 설정 화면("다른 앱 위에 표시")을 연다. 돌아오면 상태를 다시 그린다.
  * - 흑백: 앱이 요청할 수 없다(연구자가 PC로 부여). 상태만 보여 준다.
  * - 집 위치: "현재 위치를 집으로" 또는 "주소로 찾기"([HomeAddressSearch])로 고른 좌표를 main
@@ -122,9 +125,7 @@ class AndroidPermissions(
 
     override fun request(item: PermissionItem): Boolean = when (item) {
         PermissionItem.LOCATION -> requestLocation()
-        PermissionItem.NOTIFICATIONS ->
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                requestRuntime(Manifest.permission.POST_NOTIFICATIONS, REQ_NOTIFICATIONS)
+        PermissionItem.NOTIFICATIONS -> requestNotifications()
         PermissionItem.HOME_LOCATION -> chooseHomeMethod()
         PermissionItem.OVERLAY -> openOverlaySettings()
         else -> false
@@ -133,7 +134,7 @@ class AndroidPermissions(
     private fun facts() = PermissionRules.Facts(
         fineLocation = granted(Manifest.permission.ACCESS_FINE_LOCATION),
         backgroundLocation = granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION),
-        notifications = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || granted(Manifest.permission.POST_NOTIFICATIONS),
+        notifications = notificationPermissionGranted() && ConfirmationNotifier(app).canNotify(),
         homeSaved = homeSavedHere || settings.current.homeLocation != null,
         overlayDeclared = Manifest.permission.SYSTEM_ALERT_WINDOW in declared,
         overlayGranted = Settings.canDrawOverlays(app),
@@ -148,6 +149,19 @@ class AndroidPermissions(
         activity.startActivity(
             Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.fromParts("package", app.packageName, null))
         )
+        return true
+    }
+
+    private fun notificationPermissionGranted(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || granted(Manifest.permission.POST_NOTIFICATIONS)
+
+    /** 권한이 없으면 요청하고, 권한은 있는데 알림(또는 "개입 확인" 채널)이 꺼져 있으면 앱 알림 설정을 연다. */
+    private fun requestNotifications(): Boolean {
+        if (!notificationPermissionGranted()) {
+            return requestRuntime(Manifest.permission.POST_NOTIFICATIONS, REQ_NOTIFICATIONS)
+        }
+        toast("알림과 '개입 확인' 알림을 켜 주세요.")
+        activity.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName))
         return true
     }
 

@@ -7,7 +7,8 @@ import java.time.ZonedDateTime
 
 /** 개입 안내 문구. */
 object InterventionMessages {
-    const val CONFIRM_QUESTION = "취침 준비가 되셨나요?"
+    /** 확인 알림(main strings.xml `confirmation_notification_title`)과 같은 문구(11-30 결정: main에 맞춤). */
+    const val CONFIRM_QUESTION = "자세 가이드를 시작할까요?"
     const val ACCEPT_LABEL = "네, 시작할게요"
     const val DECLINE_LABEL = "아직 준비 중이에요"
     const val THIRTY_MIN_BEFORE = "목표 취침 시각 30분 전이에요."

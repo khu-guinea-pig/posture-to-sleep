@@ -80,14 +80,17 @@ class InterventionEffectController(
 
     /**
      * 세션 상태가 바뀌면 화면 효과를 처음 상태로 돌린다.
-     * - [문서] Pause: 화면 효과 중단. Resume: 가림 진행률 0, 현재 자세 재판정.
-     * - [문서] CancelToday: 화면 효과 해제.
-     * - [시험안] Resume 후 단계는 GUIDING으로 돌아간다고 가정. 문서에 정해지지 않았다.
+     * - [문서 US-07] Pause: 화면 효과 중단. Resume: 가림 진행률 0, 현재 자세 재판정.
+     * - [main 기준] 일시정지·재개는 개입 단계를 유지한다(`SessionMachine.resume`은 단계를 바꾸지 않는다).
+     *   2단계(OBSCURING)에서 재개하면 단계는 그대로이고 가림만 0%부터 다시 시작한다([restartObscuring]).
+     * - 그 밖의 변화(새 세션·종료·당일 취소 등)는 1단계(GUIDING)로 돌린다.
      */
     fun onSessionChanged(newSession: SessionState) {
         if (newSession == session) return
+        val keepStage = newSession == SessionState.PAUSED ||
+            (session == SessionState.PAUSED && newSession == SessionState.ACTIVE)
         session = newSession
-        stage = InterventionStage.GUIDING
+        if (!keepStage) stage = InterventionStage.GUIDING
         obscureStartedAtMs = null
         screenOffSnapshot = null
         clearPostureReading()
@@ -133,6 +136,18 @@ class InterventionEffectController(
         require(durationMs >= 0) { "durationMs must be >= 0" }
         if (!isApplying() || stage != InterventionStage.GUIDING) return false
         stage = InterventionStage.OBSCURING
+        obscureStartedAtMs = nowMs
+        obscureDurationMs = durationMs
+        return true
+    }
+
+    /**
+     * 재개 뒤 2단계 가림을 0%부터 다시 시작한다(US-07). [durationMs]는 재개 시각부터 이번 세션 목표 취침 시각까지.
+     * 2단계가 아니거나 이미 다시 시작했으면 false.
+     */
+    fun restartObscuring(nowMs: Long, durationMs: Long): Boolean {
+        require(durationMs >= 0) { "durationMs must be >= 0" }
+        if (!isApplying() || stage != InterventionStage.OBSCURING || obscureStartedAtMs != null) return false
         obscureStartedAtMs = nowMs
         obscureDurationMs = durationMs
         return true

@@ -25,7 +25,7 @@ class InterventionFlowTest {
     @Test fun confirmationCopyAndCommands() {
         val w = SleepWindows.current(settings, kst(11, 30, 23, 40))!!
         val c = ConfirmationContent.build(w, kst(11, 30, 23, 40))
-        assertEquals("취침 준비가 되셨나요?", c.question)
+        assertEquals("자세 가이드를 시작할까요?", c.question)
         assertEquals("네, 시작할게요", c.acceptLabel)
         assertEquals("아직 준비 중이에요", c.declineLabel)
         assertEquals("목표 취침 시각 30분 전이에요.", c.notice) // 30분 전에 조건까지 충족
@@ -167,8 +167,10 @@ class InterventionFlowTest {
         p.resume()
         p.onSession(SessionState.ACTIVE, "s1", kst(12, 1, 0, 10), 8 * min, kst(11, 30, 23, 58))
         val f = p.frame(8 * min).effect
-        assertEquals(InterventionStage.GUIDING, f.stage)                // 같은 세션에서 재평가
+        assertEquals(InterventionStage.OBSCURING, f.stage)              // [main 기준] 재개해도 2단계 유지
         assertEquals(0.0, f.obscureProgress, 0.0)                       // 가림 0부터
+        // 재개 23:58 → 목표 00:10: 12분 동안 다시 진행 → 6분 뒤 절반
+        assertEquals(0.5, p.frame(14 * min).effect.obscureProgress, 1e-9)
         assertEquals(kst(12, 1, 0, 10), p.sessionTarget)
         assertEquals(listOf(AppCommand.TargetPostureHeld,
             AppCommand.StageChanged(InterventionStage.GUIDING, InterventionStage.OBSCURING),
