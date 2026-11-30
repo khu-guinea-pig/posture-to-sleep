@@ -35,7 +35,10 @@ object DeviceInputs : AppInputs {
     override val phase = MutableStateFlow<ExperimentPhase?>(null)
     override val triggerSatisfied = MutableStateFlow(false)
 
-    val diagnostics = MutableStateFlow(CollectionDiagnostics())
+    /** debug 전용: 트리거 충족을 강제로 켜고(true)/끄는(false) 값. null이면 정상 판정을 쓴다. 정식 앱에서는 항상 null이다. */
+    val triggerOverride = MutableStateFlow<Boolean?>(null)
+
+    val diagnostics =MutableStateFlow(CollectionDiagnostics())
 
     /** 진행 중인 세션. 수집 서비스가 AppCore의 상태를 흘려 넣는다. 서비스가 돌지 않으면 null이다. */
     val session = MutableStateFlow<SessionInfo?>(null)

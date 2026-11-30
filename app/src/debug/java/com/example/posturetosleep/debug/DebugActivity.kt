@@ -17,7 +17,11 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.work.ExistingWorkPolicy
+import com.example.posturetosleep.core.AppCommand
+import com.example.posturetosleep.core.AppCoreProvider
 import com.example.posturetosleep.core.ExperimentPhase
+import com.example.posturetosleep.core.GravityVector
+import com.example.posturetosleep.notification.ConfirmationRecheck
 import com.example.posturetosleep.data.local.AppDatabase
 import com.example.posturetosleep.notification.ConfirmationNotifier
 import com.example.posturetosleep.data.local.EventEntity
@@ -68,6 +72,12 @@ import java.util.Locale
  *   --ez sync_now true 서버 동기화(SyncWorker)를 즉시 한 번 예약
  *   --el measurement_started_hours_ago N
  *                      measurementStartedAt을 N시간 전으로 저장(120이면 5일 경과 시험)
+ *   --el confirm_recheck_seconds N
+ *                      확인 알림 재확인 간격을 N초로 줄인다(0이면 기본 10분으로 되돌림)
+ *   --es trigger_override on|off|auto
+ *                      트리거 충족을 강제로 켜기/끄기/정상 판정으로 되돌리기(수집 서비스가 돌아야 반영)
+ *   --ez select_target true
+ *                      시험용 목표 자세(후보 c-debug)를 넣는다(참여자 ID가 있어야 저장됨)
  *
  * 주의: 서버 주소·키가 주입된 빌드(gradle.properties 설정)에서는 "지금 동기화"와 sync_now가 로컬 샘플·이벤트를
  * 실제 서버로 올린다. 시험용 참여자 ID와 서버 담당자(C)와의 합의 없이 누르지 않는다. 주소·키가 없으면 요청 없이 끝난다.
@@ -136,6 +146,16 @@ class DebugActivity : Activity() {
             "확인 알림 시험" to { showConfirmationNotification() }
         ))
         root.addView(buttonRow(
+            "목표 자세 넣기" to { selectDebugTarget() },
+            "재확인 15초" to { setRecheckSeconds(15) },
+            "재확인 기본" to { setRecheckSeconds(0) }
+        ))
+        root.addView(buttonRow(
+            "트리거 강제 켬" to { DeviceInputs.triggerOverride.value = true },
+            "트리거 강제 끔" to { DeviceInputs.triggerOverride.value = false },
+            "트리거 정상" to { DeviceInputs.triggerOverride.value = null }
+        ))
+        root.addView(buttonRow(
             "알람 시험 2분/5분" to { startTempWindow(2, 5) },
             "알람 시험 1분/3분" to { startTempWindow(1, 3) }
         ))
@@ -178,6 +198,13 @@ class DebugActivity : Activity() {
         if (intent.getBooleanExtra(EXTRA_START, false)) startCollecting()
         if (intent.getBooleanExtra(EXTRA_STOP, false)) CollectionService.stop(this)
         if (intent.getBooleanExtra(EXTRA_CONFIRM_NOTIFICATION, false)) showConfirmationNotification()
+        (intent.extras?.get(EXTRA_CONFIRM_RECHECK_SECONDS) as? Number)?.let { setRecheckSeconds(it.toLong()) }
+        when (intent.getStringExtra(EXTRA_TRIGGER_OVERRIDE)) {
+            "on" -> DeviceInputs.triggerOverride.value = true
+            "off" -> DeviceInputs.triggerOverride.value = false
+            "auto" -> DeviceInputs.triggerOverride.value = null
+        }
+        if (intent.getBooleanExtra(EXTRA_SELECT_TARGET, false)) selectDebugTarget()
         if (intent.getBooleanExtra(EXTRA_TEST_SETUP, false)) {
             scope.launch { DebugTestSetup.applyTestSettings(this@DebugActivity) }
         }
@@ -302,6 +329,21 @@ class DebugActivity : Activity() {
         if (!ConfirmationNotifier(this).show()) toast("알림을 띄우지 못했습니다(앱 알림 또는 '개입 확인' 채널이 꺼져 있음)")
     }
 
+    /** 재확인 간격을 [seconds]초로 덮어쓴다. 0 이하면 기본값(10분)으로 되돌린다. */
+    private fun setRecheckSeconds(seconds: Long) {
+        ConfirmationRecheck.overrideMs = if (seconds > 0) seconds * 1000 else null
+        toast("재확인 간격: ${ConfirmationRecheck.intervalMs / 1000}초")
+    }
+
+    /** 확인 상태를 만들 수 있게 시험용 목표 자세를 AppCore에 넣는다(참여자 ID가 없으면 무시된다). */
+    private fun selectDebugTarget() {
+        scope.launch {
+            AppCoreProvider.get(this@DebugActivity)
+                .dispatch(AppCommand.CandidateSelected("c-debug", GravityVector(0.0, 0.0, 9.8)))
+            toast("목표 자세 c-debug를 넣었습니다")
+        }
+    }
+
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 
     // ---- 화면 갱신 ----
@@ -395,6 +437,12 @@ class DebugActivity : Activity() {
             appendLine("  종류: ${if (alarms.startAtMs == null) "-" else if (alarms.exact) "정확" else "근사"}" +
                 "  (정확한 알람 허용: ${yesNo(ServiceAlarms.canScheduleExact(this@DebugActivity))})")
             appendLine("확인 알림 가능: ${yesNo(ConfirmationNotifier(this@DebugActivity).canNotify())}  (앱 알림 허용 + 개입 확인 채널)")
+            val recheck = ConfirmationRecheck.status.value
+            val nextCheckSec = recheck.nextCheckAtMs?.let { ((it - now) / 1000).coerceAtLeast(0) }
+            appendLine("세션 상태: ${AppCoreProvider.get(this@DebugActivity).state.value.session}")
+            appendLine("  트리거: ${DeviceInputs.triggerSatisfied.value}  (강제: ${DeviceInputs.triggerOverride.value ?: "정상 판정"})")
+            appendLine("  재알림 ${recheck.renotifications}/${ConfirmationRecheck.MAX_RENOTIFICATIONS}회  " +
+                "다음 확인까지 ${nextCheckSec?.let { "${it}초" } ?: "-"}  (간격 ${ConfirmationRecheck.intervalMs / 1000}초)")
             appendLine()
             appendLine("중력 x/y/z (m/s²)")
             appendLine(if (g == null) "  없음" else "  %.2f / %.2f / %.2f".format(g.x, g.y, g.z))
@@ -467,6 +515,9 @@ class DebugActivity : Activity() {
         const val EXTRA_START = "start"
         const val EXTRA_STOP = "stop"
         const val EXTRA_CONFIRM_NOTIFICATION = "confirm_notification"
+        const val EXTRA_CONFIRM_RECHECK_SECONDS = "confirm_recheck_seconds"
+        const val EXTRA_TRIGGER_OVERRIDE = "trigger_override"
+        const val EXTRA_SELECT_TARGET = "select_target"
         const val EXTRA_HOME = "home"
         const val EXTRA_TEST_SETUP = "test_setup"
         const val EXTRA_PHASE = "phase"

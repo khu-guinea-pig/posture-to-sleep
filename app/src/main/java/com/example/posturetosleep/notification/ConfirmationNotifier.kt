@@ -54,7 +54,7 @@ class ConfirmationNotifier(context: Context) {
             .setCategory(Notification.CATEGORY_REMINDER)
             .setContentIntent(tap)
             .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(false) // 재알림도 소리·진동으로 다시 알린다
             .build()
         manager.notify(ConfirmationNotification.NOTIFICATION_ID, notification)
         Log.i(TAG, "확인 알림 표시")
