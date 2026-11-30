@@ -10,7 +10,6 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
-import com.example.posturetosleep.core.AppCommand
 import com.example.posturetosleep.core.AppCore
 import com.example.posturetosleep.core.AppCoreProvider
 import com.example.posturetosleep.ui.candidate.NotConnectedCandidates
@@ -22,7 +21,6 @@ import com.example.posturetosleep.ui.main.AppPhase
 import com.example.posturetosleep.ui.main.AppScreens
 import com.example.posturetosleep.ui.main.AppCoreTargetPosture
 import com.example.posturetosleep.ui.main.MainShell
-import com.example.posturetosleep.ui.main.NotConnectedTargetPosture
 import com.example.posturetosleep.ui.main.RetainedUiState
 import com.example.posturetosleep.ui.main.SavedUiState
 import com.example.posturetosleep.ui.main.ScreenDrafts
@@ -31,23 +29,17 @@ import com.example.posturetosleep.ui.main.StateCodec
 import com.example.posturetosleep.ui.nav.AppNavigator
 import com.example.posturetosleep.ui.nav.AppRoute
 import com.example.posturetosleep.ui.nav.RouteNavigator
-import com.example.posturetosleep.ui.onboarding.InMemoryOnboardingStore
 import com.example.posturetosleep.ui.onboarding.AndroidPermissionStatusSource
 import com.example.posturetosleep.ui.onboarding.NotConnectedRegistrar
 import com.example.posturetosleep.ui.onboarding.OnboardingFlow
 import com.example.posturetosleep.ui.onboarding.OnboardingHost
-import com.example.posturetosleep.ui.onboarding.OnboardingParticipantInfo
 import com.example.posturetosleep.ui.onboarding.RegistrationStatus
 import com.example.posturetosleep.ui.session.InterventionDriver
 import com.example.posturetosleep.ui.session.InterventionHost
-import com.example.posturetosleep.ui.session.InterventionSource
-import com.example.posturetosleep.ui.session.NotConnectedIntervention
-import com.example.posturetosleep.ui.settings.InMemoryBedtimeSettingsStore
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
+import com.example.posturetosleep.ui.main.UiStores
+import com.example.posturetosleep.ui.onboarding.OnboardingStore
+import com.example.posturetosleep.ui.session.AppCoreInterventionSource
+import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
 
 /**
  * B 시험 진입점.
@@ -56,19 +48,20 @@ import kotlinx.coroutines.launch
  * - 온보딩을 마치면 메인 화면: 경로 기록 하나([main], [AppNavigator])로 탭(홈·기록·설정, [MainShell])과 하위 화면
  *   ([AppScreens])을 함께 쌓는다. 화면은 **경로**로 열고, 맨 위 경로가 바뀔 때마다 화면을 새로 만든다.
  * - 뒤로 가기: 개입 층 → 온보딩 → 메인 경로(하위 화면 → 탭, 기록·설정 탭 → 홈) → 홈에서 2초 안에 한 번 더 누르면 종료.
- * - 개입 층([InterventionHost], 5단계): 모든 화면 위에 겹친다. A 연결 전([NotConnectedIntervention])이라 아무것도 띄우지 않는다.
+ * - 개입 층([InterventionHost], 5단계): 모든 화면 위에 겹친다. main `AppCore`의 상태를 읽고 명령을 보낸다
+ *   ([AppCoreInterventionSource], 프로세스 단일 객체).
  * - 7단계 2차(화면 회전): [onSaveInstanceState]에 [SavedUiState](경로 문자열·입력 중 값)만 담고, [onCreate]에서 같은
  *   경로의 화면을 새로 만든다. View·Context는 저장하지 않으며, 복원 과정에서 AppCommand·이벤트를 보내지 않는다.
  *   개발자 경로는 디버그 빌드에서만 되살린다. 깨진 값이면 처음(스플래시)부터.
- *   개입 driver·개발자 시험 내부 상태 보존은 3차.
- * [연결 지점] 설정·동의·ID 저장은 지금 메모리라 앱을 다시 실행하면 비어 있다(알려진 한계, A의 로컬 저장과 연결 예정).
+ *   개입 driver와 개발자 시험 내부 상태는 [RetainedUiState]로 회전 동안 같은 객체를 넘긴다(3차).
+ * - 저장: 수면 일정·참여자 ID는 main `LocalSettingsStore`(DataStore)에, 동의·등록 상태는 B 화면 전용 저장소에
+ *   둔다([UiStores]). 앱을 다시 실행해도 유지된다.
  */
 class MainActivity : Activity() {
     private lateinit var appCore: AppCore
-    private lateinit var appScope: CoroutineScope
-    private lateinit var appInterventionSource: InterventionSource
-    private val store = InMemoryBedtimeSettingsStore.shared
-    private val onboardingStore = InMemoryOnboardingStore.shared
+    private lateinit var appInterventionSource: AppCoreInterventionSource
+    private lateinit var store: BedtimeSettingsStore
+    private lateinit var onboardingStore: OnboardingStore
     /** 온보딩 중이면 그 틀. 뒤로 가기를 먼저 넘긴다. */
     private var onboarding: OnboardingHost? = null
     private var phase = AppPhase.ONBOARDING
@@ -98,8 +91,11 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         appCore = AppCoreProvider.get(this)
-        appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        appInterventionSource = ActivityInterventionSource(appCore, appScope)
+        appInterventionSource = AppCoreInterventionSource.get(this)
+        UiStores.get(this).let {
+            store = it.bedtime
+            onboardingStore = it.onboarding
+        }
         @Suppress("DEPRECATION") // 일반 Activity의 구성 변경 객체 전달(AndroidX 없이). 프로세스 종료 시에는 null.
         retained = lastNonConfigurationInstance as? RetainedUiState ?: RetainedUiState()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -115,9 +111,10 @@ class MainActivity : Activity() {
         val rootFrame = FrameLayout(this).apply {
             addView(screenFrame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
-        // [연결 지점] A의 AppCore·C의 후보 연결 전: 개입 화면·명령·기록을 만들지 않는다.
         // 7단계 3차: 일반 개입 driver는 회전 동안 같은 객체를 다시 쓴다(명령 재발행 없음). 프로세스 종료 시에는 새로 만든다.
-        val driver = InterventionDriver(appInterventionSource)
+        // source가 Activity를 잡지 않는 프로세스 단일 객체라 driver와 함께 넘겨도 누수가 없다.
+        val driver = retained.interventionDriver
+            ?: InterventionDriver(appInterventionSource).also { retained.interventionDriver = it }
         intervention = InterventionHost(this, appInterventionSource, NotConnectedCandidates, store, filterTarget = rootFrame,
             driver = driver)
         rootFrame.addView(intervention.layer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -165,7 +162,6 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             backCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
         }
-        if (::appScope.isInitialized) appScope.cancel()
         super.onDestroy()
     }
 
@@ -295,25 +291,5 @@ class MainActivity : Activity() {
     private companion object {
         /** 첫 화면에서 두 번째 뒤로 가기를 받아 주는 시간. */
         const val EXIT_WINDOW_MS = 2_000L
-    }
-
-    private class ActivityInterventionSource(
-        private val core: AppCore,
-        private val scope: CoroutineScope
-    ) : InterventionSource {
-        override fun state() = core.state.value
-
-        override fun dispatch(command: AppCommand) {
-            scope.launch { core.dispatch(command) }
-        }
-
-        override fun sessionTarget() = null
-
-        override fun hold() = com.example.posturetosleep.ui.session.HoldStatus.NotConnected
-
-        /** 실제 화면 상태 연결 전의 기존 placeholder이며, 화면이 켜졌다는 측정값이 아니다. */
-        override fun screenOn() = true
-
-        override fun postureInput() = null
     }
 }

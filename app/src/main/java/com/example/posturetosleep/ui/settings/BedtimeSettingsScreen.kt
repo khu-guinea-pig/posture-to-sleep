@@ -16,7 +16,8 @@ import java.util.Locale
  * 목표 취침·기상 시각 입력 화면(B, 레퍼런스 4번 "수면 일정").
  * - [onboarding] = true: 최초 실행. 두 시각을 모두 넣어야 완료할 수 있다(기본값 없음, US-01).
  * - [onboarding] = false: 설정 화면. 저장한 값을 불러와 수정한다.
- * 요일별 목표 취침 시각은 선택 입력이며 비워 두면 공통 시각을 쓴다(B 로컬, 서버에 보내지 않음).
+ * 요일별 목표 취침 시각은 선택 입력이며 비워 두면 공통 시각을 쓴다. main 계약은 공통 시각 한 쌍만 저장하므로
+ * 일반 경로에서는 숨긴다([showWeekday], A/C 합의 전까지).
  * 레퍼런스의 요일별 켜기/끄기 토글은 문서(US-01)와 맞지 않아 넣지 않는다(11-29 결정).
  *
  * 2단계(11-29): 모양만 새 디자인으로 바꿨다. 모델·검증·저장([BedtimeSettings], [store])과 입력 동작은 그대로다.
@@ -34,6 +35,11 @@ class BedtimeSettingsScreen(
     private val onBack: (() -> Unit)? = null,
     /** 7단계: 회전 전 입력 중이던 값(저장하지 않은 draft). 없으면 저장소 값으로 시작. */
     initialDraft: BedtimeSettings? = null,
+    /**
+     * 요일별 목표 취침 시각 입력을 보일지. main `LocalSettings`는 공통 시각 한 쌍만 저장하고 A의 트리거·수집도
+     * 그 값만 쓰므로 기본은 숨긴다(요일별 값은 A/C 합의 항목). 모델·검증 코드는 그대로 둔다.
+     */
+    private val showWeekday: Boolean = false,
     private val onDone: (BedtimeSettings) -> Unit
 ) {
     private var draft = initialDraft ?: store.load()
@@ -76,6 +82,7 @@ class BedtimeSettingsScreen(
                 addView(wakeField.view)
             }, DesignKit.cardParams(c))
 
+            if (showWeekday) {
             addView(DesignKit.sectionTitle(c, "요일별 목표 취침 시각 (선택)"))
             addView(DesignKit.text(c, "비워 두면 위의 공통 시각을 써요. 요일은 그날 밤 기준이고, 00:00~11:59는 다음 날 새벽으로 " +
                 "계산해요. 예: 금요일 02:00 → 토요일 새벽 2시. 이 값은 이 기기에만 저장돼요.", DesignTokens.Type.CAPTION, Palette.SUBTEXT).apply {
@@ -87,6 +94,7 @@ class BedtimeSettingsScreen(
                     addView(dayFields.getValue(day).view)
                 }
             }, DesignKit.cardParams(c))
+            }
 
             addView(preview)
             addView(errors)

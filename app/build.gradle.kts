@@ -36,6 +36,7 @@ android {
     }
 }
 
+// Room 스키마 JSON(마이그레이션 검증·자동 마이그레이션용)을 저장소에 커밋한다.
 room {
     schemaDirectory("$projectDir/schemas")
 }
