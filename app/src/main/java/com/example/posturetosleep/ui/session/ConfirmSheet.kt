@@ -67,7 +67,7 @@ class ConfirmSheet(context: Context, private val onAccept: () -> Unit, private v
         })
         v.notice?.let { box.addView(DesignKit.text(c, it, DesignTokens.Type.LABEL, Palette.PRIMARY, bold = true)) }
         box.addView(bullet(LineIconDrawable.Icon.BED, "설정한 목표 자세로 유도해요."))
-        box.addView(bullet(LineIconDrawable.Icon.CLOCK, v.targetLine ?: "자세에 따라 화면을 흑백으로 바꾸거나 모서리를 살짝 가려요."))
+        box.addView(bullet(LineIconDrawable.Icon.CLOCK, v.targetLine ?: UiText.INTERVENTION_EFFECT))
         box.addView(DesignKit.primaryButton(c, v.acceptLabel) { onAccept() }, DesignKit.buttonParams(c, DesignTokens.Space.SECTION))
         box.addView(DesignKit.outlineButton(c, v.declineLabel) { onDecline() }, DesignKit.buttonParams(c))
         box.addView(DesignKit.text(c, v.declineNote, DesignTokens.Type.CAPTION, Palette.SUBTEXT).apply {

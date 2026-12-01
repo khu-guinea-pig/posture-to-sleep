@@ -33,6 +33,7 @@ data class EffectState(
  *
  * 개입 시간 동안 지금 자세에 따라 두 상태를 계속 오간다([PostureZoneTracker], 최근 윈도우 이동평균을 1초마다):
  * - 목표 밖(15° 초과) → 흑백 + 3D 안내 / 목표 안(목표 밖에서는 10° 이하로 돌아와야) → 컬러 + 네 모서리 가림
+ *   (12-01: 개발자 모드에서 15°/20°/25°/30°·히스테리시스 켬/끔을 시험한다, [ZoneThresholdSetting])
  * - 처음 윈도우는 수집만 하고 효과를 걸지 않는다(판단 전).
  * 이전 방식(30초 유지 → 2단계 점진적 가림, 테두리·20° 단계식 흑백)은 없앴다.
  *
@@ -93,9 +94,14 @@ class InterventionEffectController(zoneConfig: ZoneConfig = ZoneConfig()) {
         tracker.update(angleDegrees?.takeIf { it.isFinite() }?.let { tilted(goal, it) }, goal, nowMs)
     }
 
-    /** [개발자 모드] 윈도우 길이 조절 값이 있으면 반영한다. */
+    /** 만들 때 받은 기준(개발자 조절값이 없으면 이 값으로 판단한다). */
+    private val baseThresholds = zoneConfig.enterOutsideDegrees to zoneConfig.returnWithinDegrees
+
+    /** [개발자 모드] 윈도우 길이·기준 각도 조절 값이 있으면 반영한다. */
     private fun applyWindowSetting() {
         tracker.setWindowMs(ZoneWindowSetting.overrideMs ?: ZoneConfig.DEFAULT_WINDOW_MS)
+        val (out, back) = if (ZoneThresholdSetting.isOverridden) ZoneThresholdSetting.thresholds() else baseThresholds
+        tracker.setThresholds(out, back)
     }
 
     fun state(): EffectState {

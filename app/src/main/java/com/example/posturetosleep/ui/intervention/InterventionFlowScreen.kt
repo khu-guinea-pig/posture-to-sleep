@@ -123,7 +123,7 @@ class InterventionFlowScreen(
                 ))
             })
 
-            addView(title("자세 (각도 15° 기준: 넘으면 흑백, 이내면 모서리 가림 · 11-30 방식)"))
+            addView(title("자세 (각도 기준: 넘으면 흑백, 이내면 모서리 가림 · ${ZoneThresholdSetting.label()})"))
             addView(angleLabel)
             addView(angleBar)
             addView(sensorSwitch)

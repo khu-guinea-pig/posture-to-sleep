@@ -40,15 +40,15 @@ class InterventionEffectControllerTest {
         assertFalse(d.state().cornerMask)
     }
 
-    @Test fun noEffectDuringFirstWindowDefaultTwoSeconds() {
-        assertEquals(2_000L, ZoneConfig().windowMs)
+    @Test fun noEffectDuringFirstWindowDefaultThreeSeconds() {
+        assertEquals(3_000L, ZoneConfig().windowMs)
         assertEquals(2, ZoneConfig().minSamples)
         val c = active()
-        c.feed(goal, 0, 1_800)
+        c.feed(goal, 0, 2_800)
         assertNull(c.state().zone)
         assertFalse(c.state().grayscale)
         assertFalse(c.state().cornerMask)
-        c.onGravity(goal, 2_000)
+        c.onGravity(goal, 3_000)
         assertTrue(c.state().cornerMask)
     }
 

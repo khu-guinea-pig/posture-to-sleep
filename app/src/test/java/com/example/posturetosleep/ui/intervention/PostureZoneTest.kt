@@ -102,16 +102,89 @@ class PostureZoneTest {
 
     // ---- 히스테리시스 ----
 
-    @Test fun hysteresisFifteenOutTenIn() {
+    @Test fun defaultIsTwentyOutFifteenBack() {
+        val c = ZoneConfig()
+        assertEquals(20.0, c.enterOutsideDegrees, 0.0)   // 12-01 사용자 결정(팀 논의 필요)
+        assertEquals(15.0, c.returnWithinDegrees, 0.0)   // 기준 − 5°
         val z = PostureZoneTracker(ZoneConfig.forWindow(10_000))
-        var t = z.run(tilt(12.0), 0, 10_200)
-        assertEquals(PostureZone.WITHIN, z.zone)          // 12° ≤ 15°
-        t = z.run(tilt(20.0), t, 12_000)
-        assertEquals(PostureZone.OUTSIDE, z.zone)         // 20° > 15°
+        var t = z.run(tilt(18.0), 0, 10_200)
+        assertEquals(PostureZone.WITHIN, z.zone)          // 18° ≤ 20°
+        t = z.run(tilt(25.0), t, 12_000)
+        assertEquals(PostureZone.OUTSIDE, z.zone)         // 25° > 20°
+        t = z.run(tilt(17.0), t, 12_000)
+        assertEquals(PostureZone.OUTSIDE, z.zone)         // 밖에서는 15° 이하로 와야 안
+        z.run(tilt(13.0), t, 12_000)
+        assertEquals(PostureZone.WITHIN, z.zone)
+    }
+
+    @Test fun noFlappingNearBoundaryWithDefaultHysteresis() {
+        // 평균 각도가 15° 근처에서 ±2° 흔들려도 한 번 밖으로 나간 뒤에는 10° 이하가 되기 전까지 바뀌지 않는다.
+        val z = PostureZoneTracker(ZoneConfig.forWindow(2_000))
+        var t = 0L
+        var changes = 0
+        var last: PostureZone? = null
+        repeat(60) { i ->
+            z.update(tilt(if (i % 2 == 0) 17.0 else 13.0), goal, t)
+            if (z.zone != last) { if (last != null) changes++; last = z.zone }
+            t += 1_000
+        }
+        assertTrue(changes <= 1)
+    }
+
+    @Test fun hysteresisWhenReturnIsLower() {
+        val z = PostureZoneTracker(ZoneConfig.forWindow(10_000))
+        z.setThresholds(15.0, 10.0)
+        var t = z.run(tilt(20.0), 0, 10_200)
+        assertEquals(PostureZone.OUTSIDE, z.zone)
         t = z.run(tilt(12.0), t, 12_000)
         assertEquals(PostureZone.OUTSIDE, z.zone)         // 밖에서는 10° 이하로 와야 안
         z.run(tilt(8.0), t, 12_000)
         assertEquals(PostureZone.WITHIN, z.zone)
+    }
+
+    @Test fun twentyDegreeThreshold() {
+        val z = PostureZoneTracker(ZoneConfig.forWindow(10_000))
+        z.setThresholds(20.0, 20.0)
+        val t = z.run(tilt(18.0), 0, 10_200)
+        assertEquals(PostureZone.WITHIN, z.zone)          // 18° ≤ 20°
+        z.run(tilt(25.0), t, 12_000)
+        assertEquals(PostureZone.OUTSIDE, z.zone)
+    }
+
+    @Test fun windowChangeKeepsThresholds() {
+        val z = PostureZoneTracker(ZoneConfig.forWindow(10_000))
+        z.setThresholds(20.0, 15.0)
+        z.setWindowMs(4_000)
+        assertEquals(20.0, z.config.enterOutsideDegrees, 0.0)
+        assertEquals(15.0, z.config.returnWithinDegrees, 0.0)
+        assertEquals(4_000L, z.config.windowMs)
+    }
+
+    @Test fun thresholdSettingLabelsAndPairs() {
+        assertEquals(listOf(15.0, 20.0, 25.0, 30.0), ZoneThresholdSetting.CHOICES)
+        try {
+            assertEquals(20.0 to 15.0, ZoneThresholdSetting.thresholds())
+            assertFalse(ZoneThresholdSetting.isOverridden)
+            ZoneThresholdSetting.outsideDegrees = 25.0
+            assertEquals(25.0 to 20.0, ZoneThresholdSetting.thresholds())
+            assertEquals("25° 초과 → 밖 · 밖에서는 20° 이하 → 안", ZoneThresholdSetting.label())
+            ZoneThresholdSetting.hysteresis = false
+            assertEquals(25.0 to 25.0, ZoneThresholdSetting.thresholds())
+            assertEquals("25° 초과 → 밖 · 25° 이하 → 안", ZoneThresholdSetting.label())
+        } finally {
+            ZoneThresholdSetting.outsideDegrees = null
+            ZoneThresholdSetting.hysteresis = true
+        }
+        assertEquals("20° 초과 → 밖 · 밖에서는 15° 이하 → 안", ZoneThresholdSetting.label())
+    }
+
+    @Test fun thirtyDegreeThreshold() {
+        val z = PostureZoneTracker(ZoneConfig.forWindow(10_000))
+        z.setThresholds(30.0, 25.0)
+        val t = z.run(tilt(28.0), 0, 10_200)
+        assertEquals(PostureZone.WITHIN, z.zone)
+        z.run(tilt(32.0), t, 12_000)
+        assertEquals(PostureZone.OUTSIDE, z.zone)
     }
 
     @Test fun exactlyFifteenStaysWithin() {

@@ -31,7 +31,7 @@ class ConsentScreen(context: Context, private val onAgree: () -> Unit) {
                     "평소 잠자리에서 스마트폰을 쓰는 자세와 주변 밝기를 기록해요. 이 기간에는 화면 개입이 없어요."))
                 addView(DesignKit.divider(c))
                 addView(featureRow(c, "개입",
-                    "고른 자세에서 벗어나면 화면을 흑백으로 바꾸고 자세를 안내해요. 고른 자세일 때는 화면 모서리만 살짝 가려요. 스마트폰 사용을 강제로 막지 않아요."))
+                    "고른 자세에서 벗어나면 화면을 흑백으로 바꾸고 자세를 안내해요. 고른 자세일 때는 화면을 살짝 가려요. 스마트폰 사용을 강제로 막지 않아요."))
             }, DesignKit.cardParams(c))
 
             addView(DesignKit.card(c).apply {

@@ -3,7 +3,7 @@ package com.example.posturetosleep.ui.guide
 /**
  * [시험값] 3D 자세 안내 설정. 한곳에서 바꿀 수 있게 모았다.
  *
- * 표시 조건(11-30): 목표 자세 밖([com.example.posturetosleep.ui.intervention.PostureZone.OUTSIDE], 15° 초과)일 때
+ * 표시 조건(11-30, 12-01): 목표 자세 밖([com.example.posturetosleep.ui.intervention.PostureZone.OUTSIDE], 기본 20° 초과)이라고 판단했을 때만
  * 흑백과 함께 보여 주고, 목표 안으로 들어오면 끈다.
  */
 data class GuideConfig(

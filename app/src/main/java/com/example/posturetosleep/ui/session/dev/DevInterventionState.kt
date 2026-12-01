@@ -28,6 +28,10 @@ class DevInterventionState(start: ZonedDateTime) {
         private set
     val core = DevInterventionCore(clock) { record(it) }
     val candidates = DevInterventionCandidates()
+    /** 12-01: 허용 각도 분석용 자세 기록(화면 회전 뒤에도 이어서 기록). */
+    val recorder = DevPostureRecorder()
+    /** [12-01 시험] 가상 자동 회전으로 판정할지(개발자 시험에서만). */
+    var virtualRotation = false
     val driver = InterventionDriver(core).apply { candidates = this@DevInterventionState.candidates.loadNow() }
 
     // 화면 설정(회전 뒤 같은 모습으로)
@@ -37,8 +41,12 @@ class DevInterventionState(start: ZonedDateTime) {
     var toolsOpen = true
     var screenCollapsed = false
 
+    /**
+     * 12-01: 앞에 실제 시각(초 이하 포함)을 붙인다. 가짜 시계는 멈추거나 앞당길 수 있어서 그것만으로는
+     * 같은 초에 여러 번 바뀐 것처럼 보였다. 괄호 안은 시험 시각(가짜 시계).
+     */
     fun record(line: String) {
-        logLines.addFirst("${clock.wall().format(HM)}  $line")
+        logLines.addFirst("${java.time.LocalTime.now().format(REAL)} (시험 ${clock.wall().format(HM)})  $line")
         while (logLines.size > MAX_LOG) logLines.removeLast()
         logVersion++
     }
@@ -46,6 +54,7 @@ class DevInterventionState(start: ZonedDateTime) {
     companion object {
         const val MAX_LOG = 40
         private val HM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.KOREAN)
+        private val REAL: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss.S", Locale.KOREAN)
 
         /** 수면 일정의 이번(또는 다음) 취침 판단 시작 5분 전부터. 일정이 없으면 [now]. */
         fun startTime(settings: BedtimeSettings, now: ZonedDateTime = ZonedDateTime.now(SleepWindows.ZONE)): ZonedDateTime {

@@ -1,6 +1,7 @@
 package com.example.posturetosleep.ui.intervention
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -60,7 +61,7 @@ class CornerMaskTest {
     }
 
     @Test fun settingsSanitizeAndAlpha() {
-        val s = MaskSettings(sizeFraction = 2f, shapeExponent = 0f, blurRadiusPx = 999, blurSteps = 0, blackAlpha = 3f).sanitized()
+        val s = MaskSettings(style = MaskStyle.BLACK, sizeFraction = 2f, shapeExponent = 0f, blurRadiusPx = 999, blurSteps = 0, blackAlpha = 3f).sanitized()
         assertEquals(0.7f, MaskSettings.MAX_SIZE, 0f)
         assertEquals(MaskSettings.MAX_SIZE, s.sizeFraction, 0f)
         assertEquals(MaskSettings.MIN_SHAPE, s.shapeExponent, 0f)
@@ -70,12 +71,21 @@ class CornerMaskTest {
         assertEquals(0f, s.copy(style = MaskStyle.BLUR).fillAlpha(), 0f)
         assertEquals(0f, s.copy(style = MaskStyle.NONE).fillAlpha(), 0f)
         assertEquals(FrostTone.GRAY.rgb, s.copy(style = MaskStyle.FROSTED, frostTone = FrostTone.GRAY).fillRgb())
-        assertEquals(MaskSettings(MaskStyle.BLACK, sizeFraction = 0.7f, shapeExponent = 2.7f, softness = 0.25f, blackAlpha = 0.6f).copy(blurRadiusPx = 60, blurSteps = 4, frostedAlpha = 0.45f), MaskSettings.REAL_INTERVENTION) // 11-30 사용자 값
+        // 12-01 사용자 값: 이동 세로줄, 너비 10%, 검정(유리 아님), 그라데이션 30%, 불투명도 65%, 주기 20초, 곡률 2.7
+        val real = MaskSettings.REAL_INTERVENTION
+        assertEquals(MaskStyle.MOVING_STRIPE, real.style)
+        assertEquals(0.10f, real.stripeWidthFraction, 0f)
+        assertFalse(real.stripeFrosted)
+        assertEquals(0.30f, real.stripeGradientFraction, 0f)
+        assertEquals(0.65f, real.stripeAlpha, 0f)
+        assertEquals(0.65f, real.fillAlpha(), 0f)
+        assertEquals(20, real.stripePeriodSeconds)
+        assertEquals(2.7f, real.shapeExponent, 0f)
     }
 
     @Test fun movingMaskDefaultsAndGradientRangesAreClamped() {
         val defaults = MaskSettings()
-        assertEquals(0.07f, defaults.stripeWidthFraction, 0f)
+        assertEquals(0.10f, defaults.stripeWidthFraction, 0f)
         assertEquals(0.30f, defaults.circleDiameterFraction, 0f)
         assertEquals(0.30f, defaults.rectangleWidthFraction, 0f)
         assertEquals(0.60f, defaults.copy(rectangleWidthFraction = .8f).sanitized().rectangleWidthFraction, 0f)

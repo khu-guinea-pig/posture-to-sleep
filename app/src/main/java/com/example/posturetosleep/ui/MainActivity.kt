@@ -133,7 +133,7 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION")
         // 개발자 모드의 다른 앱 위 시험이 켜져 있으면 그 시험이 흑백을 관리한다(자동 종료 때 되돌림).
         if (lastNonConfigurationInstance == null && !DevPhoneEffectTest.active) SystemGrayscaleOutput.shared(this).restore()
-        // [개발자 모드] 판단 윈도우 길이 조절값(디버그 빌드에서만 바꿀 수 있다. 없으면 기본 2초).
+        // [개발자 모드] 판단 윈도우 길이 조절값(디버그 빌드에서만 바꿀 수 있다. 없으면 기본 3초).
         if (allowDevRoutes) ZoneWindowStore.load(this)
         screenFrame = FrameLayout(this)
         val rootFrame = FrameLayout(this).apply {

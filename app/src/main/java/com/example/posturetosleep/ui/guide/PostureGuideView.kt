@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
 import com.example.posturetosleep.core.GravityVector
+import com.example.posturetosleep.ui.intervention.PostureDeviation
 import com.example.posturetosleep.ui.intervention.PostureThresholds
 import java.util.Locale
 import kotlin.math.abs
@@ -32,9 +33,12 @@ class PostureGuideView(context: Context, private val windowAlpha: Float = 1f) : 
     /** 안내 뒤 은은한 어두운 그림자(흰 화면에서 묻히지 않게). */
     private val backdrop = BackdropView(context)
     private val title = label(GuideConfig.TITLE, 22f, bold = true)
-    private val angles = label("", 17f, bold = true)
+    private val angles = label("", 17f, bold = true).apply {
+        // 12-01: "(전체 / 기준)"이 붙어 길어져도 한 줄로 줄여 맞춘다(아래 보조 문구와 겹치지 않게).
+        maxLines = 1
+        setAutoSizeTextTypeUniformWithConfiguration(10, 17, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+    }
     private val subtitle = label(GuideConfig.SUBTITLE, 15f, bold = false)
-    private val placeholderBadge = label("임시 모델", 11f, bold = false).apply { alpha = 0.7f }
 
     var config = GuideConfig()
         private set
@@ -57,14 +61,10 @@ class PostureGuideView(context: Context, private val windowAlpha: Float = 1f) : 
         content.addView(title)
         content.addView(angles)
         content.addView(subtitle)
-        content.addView(placeholderBadge)
         addView(content)
         arrows.alphaCompensation = 1f / windowAlpha
         dial.alphaCompensation = 1f / windowAlpha
-        character.onModelLoaded = { m, placeholder ->
-            placeholderBadge.text = if (placeholder) "임시 모델 · ${m.label}" else m.label
-            placeholderBadge.visibility = if (placeholder) VISIBLE else GONE
-        }
+        // 12-01: 시험용 "임시 모델 · A. 일반 남성" 표시는 참여자·시험 화면 모두에서 뺐다.
         // 투영이 바뀌면(배치 확정·모델 로드) 방향선·화살표를 즉시 다시 계산한다. 배치가 끝난 뒤에 계산되도록 다음 차례에.
         character.onProjectionChanged = { post { refreshProjected() } }
         applyConfig(config)
@@ -103,13 +103,21 @@ class PostureGuideView(context: Context, private val windowAlpha: Float = 1f) : 
      * @param current 현재 자세(내용 기준 중력, 회전 벡터가 있으면 몸 기준 가상 중력). null이면 각도·화살표를 비운다.
      * @param target 목표 자세(같은 좌표).
      */
-    fun update(current: GravityVector?, target: GravityVector, nowMs: Long, thresholds: PostureThresholds = PostureThresholds()) {
+    fun update(
+        current: GravityVector?,
+        target: GravityVector,
+        nowMs: Long,
+        thresholds: PostureThresholds = PostureThresholds(),
+        limitDegrees: Double? = null
+    ) {
         val frame = tracker.update(current, target, nowMs, thresholds) ?: return
         lastFrame = frame
-        val d = frame.deviation
+        // 12-01: 글자는 애니메이션용 보정 전 값(판정과 같은 값)으로 쓴다. 좌우 = 전체 각도와 맞는 옆 기울기,
+        // 괄호 안 = 목표 안/밖을 정하는 전체 각도와 지금 기준.
+        val d = current?.let { PostureDeviation.compute(it, target, thresholds) }
         angles.text = if (d == null) "-" else String.format(
-            Locale.KOREA, "좌우 %.0f° · 위아래 %.0f°", abs(d.rollDiffDegrees), abs(d.pitchDiffDegrees)
-        )
+            Locale.KOREA, "좌우 %.0f° · 위아래 %.0f°", d.sideDegrees, abs(d.pitchDiffDegrees)
+        ) + (limitDegrees?.let { String.format(Locale.KOREA, " (전체 %.0f° / 기준 %.0f°)", d.totalDegrees, it) } ?: "")
         if (config.animate) {
             ensureAnimating()
         } else {
@@ -260,7 +268,6 @@ class PostureGuideView(context: Context, private val windowAlpha: Float = 1f) : 
             }
             place(angles, top = (h * 0.78f).toInt())
             place(subtitle, top = (h * 0.78f).toInt() + (28 * density).toInt())
-            place(placeholderBadge, top = (h * 0.18f).toInt())
         } else {
             // 세로: 문구 바로 아래에 캐릭터, 그 아래 각도와 보조 문구를 한 덩어리로 붙여 화면 가운데쯤에 둔다.
             // (11-28 사용자 피드백: 애니메이션이 아래로 치우치고 문구와 간격이 넓었음)
@@ -276,7 +283,6 @@ class PostureGuideView(context: Context, private val windowAlpha: Float = 1f) : 
             val anglesTop = stageTop + (stageH * 0.88f).toInt()
             place(angles, top = anglesTop)
             place(subtitle, top = anglesTop + (30 * density).toInt())
-            place(placeholderBadge, top = (h * 0.11f).toInt()) // 멘트 위로 비켜 둔다(임시 모델 표시)
         }
     }
 

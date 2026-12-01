@@ -34,7 +34,8 @@ data class PostureThresholds(
  *
  * 결과의 [Result.equivalentDegrees]는 경계를 항상 [BOUNDARY_DEGREES](20)로 맞춘 값이다.
  * 11-30부터 개입 효과(흑백·모서리 가림)는 이 값이 아니라 원시 중력 각도([PostureZoneTracker], 15°)로 정한다.
- * 이 계산은 3D 자세 안내의 좌우·위아래 표시([Judgement])에 계속 쓴다.
+ * 이 계산은 3D 자세 안내의 좌우·위아래 표시([Judgement])에 계속 쓴다. 12-01부터 표시는 판정과 같은 전체 각도
+ * ([Result.totalDegrees])와 그와 맞는 옆 기울기([Result.sideDegrees])를 쓴다.
  */
 object PostureDeviation {
     /** 판정값에서 경계에 해당하는 값. */
@@ -46,7 +47,17 @@ object PostureDeviation {
         /** 위아래 차이(°, 부호 있음). */
         val pitchDiffDegrees: Double,
         /** 경계 대비 비율. 1.0이 경계. */
-        val ratio: Double
+        val ratio: Double,
+        /**
+         * [12-01 표시용] 두 중력 벡터 사이 전체 각도(°). 개입의 목표 안/밖 판정([PostureZoneTracker])과 같은 계산이다
+         * (판정은 이 값을 최근 윈도우 이동평균으로 구한다).
+         */
+        val totalDegrees: Double = 0.0,
+        /**
+         * [12-01 표시용] 전체 각도 중 위아래로 설명되지 않는 옆 기울기(°, 0 이상). 보통 √(좌우² + 위아래²) = 전체 각도가 되도록
+         * 화면의 "좌우"로 보여 준다. [rollDiffDegrees](Δroll)는 휴대폰을 세울수록 실제 옆 기울기와 달라진다.
+         */
+        val sideDegrees: Double = 0.0
     ) {
         /** 판정값 = ratio × 20. 20이 경계, 40이 경계의 2배. */
         val equivalentDegrees: Double get() = ratio * BOUNDARY_DEGREES
@@ -86,7 +97,9 @@ object PostureDeviation {
         return Result(
             rollDiffDegrees = Math.toDegrees(dr),
             pitchDiffDegrees = Math.toDegrees(dp),
-            ratio = sqrt(rollPart * rollPart + pitchPart * pitchPart)
+            ratio = sqrt(rollPart * rollPart + pitchPart * pitchPart),
+            totalDegrees = Math.toDegrees(total),
+            sideDegrees = Math.toDegrees(side)
         )
     }
 

@@ -105,6 +105,108 @@ class InterventionFlowTest {
         assertEquals(90.0, angleWith(rotation = 0), 1e-6) // 화면이 돌지 않았으면(세로 고정) 다른 자세
     }
 
+    // ---- 12-01: 3D 안내와 영역 판정이 같은 값(main의 화면 내용 축 중력)을 쓴다 ----
+
+    private val s30 = Math.sin(Math.toRadians(30.0))
+    private val c30 = Math.cos(Math.toRadians(30.0))
+    /** 휴대폰 위쪽을 30° 든 목표(기기 축 = 화면 내용 축). */
+    private val raisedTarget = GravityVector(0.0, 9.81 * s30, 9.81 * c30)
+    /** 목표 자세의 회전 행렬(world = r · device, 셋째 행 = 위쪽). */
+    private val raisedR = doubleArrayOf(1.0, 0.0, 0.0, 0.0, c30, -s30, 0.0, s30, c30)
+    /** 같은 화면 방향에서 손으로 휴대폰만 90° 돌림(기기 축 중력 (s, 0, c)). */
+    private val turnedR = doubleArrayOf(c30, 0.0, -s30, 0.0, 1.0, 0.0, s30, 0.0, c30)
+
+    /** 세션 전에 목표 자세 입력으로 머리 방향을 고정한 뒤(회전벡터 방식이 쓰이던 조건), 돌린 휴대폰 입력을 넣는다. */
+    private fun turnedPresenter(displayRotation: Int): Pair<InterventionPresenter, Judgement?> {
+        val p = InterventionPresenter(dispatch = {})
+        p.setSelectedTarget("c1", raisedTarget)
+        p.onPosture(PostureInput(raisedTarget, raisedR, 0), 0)
+        p.onSession(SessionState.ACTIVE, "s1", null, 0, kst(11, 30, 23, 45))
+        var t = 0L
+        var j: Judgement? = null
+        while (t < 5_000) { j = p.onPosture(PostureInput(null, turnedR.copyOf(), displayRotation), t); t += 200 }
+        p.frame(t)
+        return p to j
+    }
+
+    @Test fun guideNumbersMatchZoneWhenPhoneTurnedWithoutScreenRotation() {
+        // 예전: 3D 안내는 회전벡터(손에서 돌림 무시)로 약 0°, 영역은 화면 내용 축으로 약 41° → 숫자는 0인데 흑백·안내가 떴다.
+        val (p, j) = turnedPresenter(displayRotation = 0)
+        val e = p.controller.state()
+        assertEquals(PostureZone.OUTSIDE, e.zone)
+        assertEquals(JudgeMethod.WINDOW_MEAN, j!!.method)
+        assertEquals(e.angleDegrees!!, PostureAngle.degreesBetween(j.current, j.target)!!, 1e-6)
+        assertTrue(Math.hypot(j.result.rollDiffDegrees, j.result.pitchDiffDegrees) > 15.0)
+    }
+
+    @Test fun guideAndZoneBothWithinWhenScreenRotatesWithPhone() {
+        // 자동 회전으로 화면도 가로(ROTATION_90)면 화면 내용 축으로는 목표와 같다 → 둘 다 목표 안, 숫자 약 0°.
+        val (p, j) = turnedPresenter(displayRotation = 1)
+        val e = p.controller.state()
+        assertEquals(PostureZone.WITHIN, e.zone)
+        assertEquals(0.0, e.angleDegrees!!, 1e-6)
+        assertEquals(0.0, j!!.result.rollDiffDegrees, 1e-6)
+        assertEquals(0.0, j.result.pitchDiffDegrees, 1e-6)
+    }
+
+    @Test fun devThresholdSettingSwitchesBetweenFifteenAndTwentyFive() {
+        try {
+            ZoneThresholdSetting.outsideDegrees = 25.0
+            val p25 = activePresenter(mutableListOf(), nowWall = kst(11, 30, 23, 45))
+            assertTrue(p25.frame(p25.feed(tilt(22.0), 0, 4)).effect.cornerMask) // 22° ≤ 25°: 목표 안
+            assertEquals(25.0, p25.controller.tracker.config.enterOutsideDegrees, 0.0) // 안내 글자의 기준도 이 값
+        } finally {
+            ZoneThresholdSetting.outsideDegrees = null
+        }
+        try {
+            ZoneThresholdSetting.outsideDegrees = 15.0
+            val p15 = activePresenter(mutableListOf(), nowWall = kst(11, 30, 23, 45))
+            assertTrue(p15.frame(p15.feed(tilt(18.0), 0, 4)).effect.grayscale) // 15°: 목표 밖
+        } finally {
+            ZoneThresholdSetting.outsideDegrees = null
+        }
+        val p20 = activePresenter(mutableListOf(), nowWall = kst(11, 30, 23, 45))
+        assertTrue(p20.frame(p20.feed(tilt(18.0), 0, 4)).effect.cornerMask) // 기본 20°: 목표 안
+    }
+
+    @Test fun displayedSideAndPitchAddUpToJudgedTotal() {
+        // 화면의 "좌우"(옆 기울기)와 "위아래"를 합치면 판정과 같은 전체 각도가 된다(휴대폰을 세운 목표에서도).
+        val target = GravityVector(0.0, 9.81 * Math.sin(Math.toRadians(60.0)), 9.81 * Math.cos(Math.toRadians(60.0)))
+        val current = GravityVector(3.0, 6.0, 5.0)
+        val r = PostureDeviation.compute(current, target)!!
+        assertEquals(PostureAngle.degreesBetween(current, target)!!, r.totalDegrees, 1e-9)
+        assertEquals(r.totalDegrees, Math.hypot(r.sideDegrees, r.pitchDiffDegrees), 1e-9)
+    }
+
+    @Test fun sameBodyPostureGivesSameJudgementInAllFourScreenRotations() {
+        // 화면이 휴대폰을 따라 돌면(자동 회전), 같은 몸 자세의 화면 내용 축 중력은 같다 → 각도·3D 안내 숫자가 같다.
+        val content = GravityVector(-3.0, 4.0, -8.0)
+        fun device(rotation: Int) = when (rotation) {
+            1 -> GravityVector(content.y, -content.x, content.z)
+            2 -> GravityVector(-content.x, -content.y, content.z)
+            3 -> GravityVector(-content.y, content.x, content.z)
+            else -> content.copy() // 새 센서값마다 새 객체(같은 객체는 같은 값으로 본다)
+        }
+        val results = (0..3).map { r ->
+            val p = InterventionPresenter(dispatch = {})
+            p.setSelectedTarget("c1", GravityVector(0.0, 0.0, -9.81))
+            p.onSession(SessionState.ACTIVE, "s1", null, 0, kst(11, 30, 23, 45))
+            var t = 0L
+            var j: Judgement? = null
+            var input = PostureInput(device(r), null, r)
+            while (t < 5_000) {
+                if (t % 1_000 == 0L) input = PostureInput(device(r), null, r)
+                j = p.onPosture(input, t); t += 200
+            }
+            Triple(p.frame(t).effect.angleDegrees!!, j!!.result.sideDegrees, j.result.pitchDiffDegrees)
+        }
+        for (r in results) {
+            assertEquals(results[0].first, r.first, 1e-9)
+            assertEquals(results[0].second, r.second, 1e-9)
+            assertEquals(results[0].third, r.third, 1e-9)
+        }
+    }
+
     @Test fun sameSensorObjectIsCountedOnce() {
         val p = activePresenter(mutableListOf(), nowWall = kst(11, 30, 23, 45))
         val input = PostureInput(tilt(5.0), null, 0)
