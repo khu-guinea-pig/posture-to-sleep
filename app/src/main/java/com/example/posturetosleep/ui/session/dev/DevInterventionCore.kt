@@ -6,6 +6,7 @@ import com.example.posturetosleep.core.BedState
 import com.example.posturetosleep.core.ExperimentPhase
 import com.example.posturetosleep.core.GravityVector
 import com.example.posturetosleep.core.HomeState
+import com.example.posturetosleep.core.InterventionStage
 import com.example.posturetosleep.core.SessionState
 import com.example.posturetosleep.data.PostureCandidate
 import com.example.posturetosleep.ui.candidate.CandidateLoad
@@ -45,6 +46,9 @@ class DevInterventionCore(val clock: DevClock, private val log: (String) -> Unit
     var session = SessionState.IDLE
         private set
     var sessionId: String? = null
+        private set
+    /** 12-01: 실제 A(SessionMachine)처럼 단계를 들고 있다. 수락하면 GUIDING. */
+    var stage = InterventionStage.GUIDING
         private set
     private var target: ZonedDateTime? = null
     private var retryAt: ZonedDateTime? = null
@@ -96,6 +100,7 @@ class DevInterventionCore(val clock: DevClock, private val log: (String) -> Unit
         when (command) {
             AppCommand.AcceptIntervention -> if (session == SessionState.CONFIRMATION) {
                 sessionId = "test-s${++counter}"
+                stage = InterventionStage.GUIDING
                 target = window?.target
                 session = SessionState.ACTIVE
                 retryAt = null
@@ -121,7 +126,11 @@ class DevInterventionCore(val clock: DevClock, private val log: (String) -> Unit
                 log("A(시험): INTERVENTION_CANCELLED_TODAY, SESSION_ENDED(CANCELLED_TODAY)")
             }
             AppCommand.TargetPostureHeld -> log("A(시험): TARGET_POSTURE_HELD(held_duration_ms=30000)")
-            is AppCommand.StageChanged -> log("A(시험): INTERVENTION_STAGE_CHANGED(${command.from} → ${command.to})")
+            // 실제 A와 같게: ACTIVE에서만, 이미 그 단계면 무시하고, 기록의 from은 A가 들고 있던 단계.
+            is AppCommand.StageChanged -> if (session == SessionState.ACTIVE && command.to != stage) {
+                log("A(시험): INTERVENTION_STAGE_CHANGED($stage → ${command.to})")
+                stage = command.to
+            }
             is AppCommand.CandidateSelected -> Unit
         }
     }
@@ -130,6 +139,7 @@ class DevInterventionCore(val clock: DevClock, private val log: (String) -> Unit
     fun resetDay() {
         session = SessionState.IDLE
         sessionId = null
+        stage = InterventionStage.GUIDING
         target = null
         retryAt = null
         offSinceMono = null

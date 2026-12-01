@@ -23,8 +23,9 @@ data class InterventionFrame(
  * - 세션 상태·세션 ID: `AppState.session`, `AppState.sessionId` → [onSession]
  * - 이번 세션의 날짜가 붙은 목표 취침 시각: AppState에 없어 B가 수면 일정으로 정함 → [onSession]의 `sessionTarget`
  * - 현재 자세: `AppState.gravity`·화면 회전(회전 벡터는 계약에 없음) → [onPosture].
- *   영역(목표 안/밖)은 화면 내용 축으로 돌린 중력([ContentAxes])과 목표의 각도로 정하고([PostureZoneTracker], 15°·10초 윈도우),
- *   3D 안내 좌표는 기존 [PostureJudge]로 만든다. 각도를 직접 넣는 [onAngle]은 슬라이더 시험용이다.
+ *   영역(목표 안/밖)은 화면 내용 축으로 돌린 중력([ContentAxes])과 목표의 각도로 정한다([PostureZoneTracker], 15°·2초 윈도우).
+ *   12-01: 3D 안내의 현재 자세·좌우·위아래 숫자도 같은 값(그 윈도우 이동평균)으로 [PostureJudge.judgeContent]가 만든다.
+ *   각도를 직접 넣는 [onAngle]은 슬라이더 시험용이다.
  * - 목표 자세: `AppState.selectedTarget` → [setSelectedTarget](개발자 시험은 [setCandidateTarget])
  * - 화면 켜짐·꺼짐: `PowerManager.isInteractive` → [onScreen]
  *
@@ -121,6 +122,8 @@ class InterventionPresenter(
             if (fresh) lastSampleKey = key
             val raw = if (fresh) input.gravity ?: input.rotationMatrix?.let { PostureJudge.gravityFromRotation(it) } else null
             controller.onGravity(raw?.let { ContentAxes.fromDevice(it, input.displayRotation) }, nowMs)
+            // 12-01: 3D 안내도 영역 판정과 같은 값(최근 윈도우 이동평균)으로 그린다. 아직 평균이 없으면 지금 값.
+            controller.tracker.window.mean()?.let { mean -> return judge.judgeContent(mean) }
         }
         return judge.judge(input)
     }

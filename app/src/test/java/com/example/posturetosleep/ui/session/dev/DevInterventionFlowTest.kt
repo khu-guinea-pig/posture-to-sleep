@@ -1,6 +1,8 @@
 package com.example.posturetosleep.ui.session.dev
 
 import com.example.posturetosleep.ui.intervention.PostureZone
+import com.example.posturetosleep.core.AppCommand
+import com.example.posturetosleep.core.InterventionStage
 import com.example.posturetosleep.core.SessionState
 import com.example.posturetosleep.ui.session.InterventionView
 import com.example.posturetosleep.ui.settings.BedtimeSettings
@@ -44,8 +46,8 @@ class DevInterventionFlowTest {
         state.tickFor(1_000)
         assertEquals(SessionState.ACTIVE, state.core.session)
         val warming = state.driver.view as InterventionView.Running
-        assertEquals(null, warming.zone) // 처음 10초: 판단 전(효과 없음, 카드 안내는 보임)
-        assertTrue(warming.showGuide)
+        assertEquals(null, warming.zone) // 처음 윈도우: 판단 전(효과 없음)
+        assertFalse(warming.showGuide)   // 12-01: 3D 안내는 목표 밖이라고 판단했을 때만
 
         state.tickFor(10_000)
         val outside = state.driver.view as InterventionView.Running
@@ -67,5 +69,30 @@ class DevInterventionFlowTest {
         // 영역 전환은 단계 변경으로 보내고, 30초 유지 명령은 보류(11-30)라 보내지 않는다.
         assertTrue(state.logLines.any { it.contains("StageChanged") })
         assertFalse(state.logLines.any { it.contains("TargetPostureHeld") })
+    }
+
+    @Test
+    fun fakeAHandlesStageChangedLikeRealSessionMachine() {
+        val lines = mutableListOf<String>()
+        val core = DevInterventionCore(DevClock(now)) { lines += it }
+        core.dispatch(AppCommand.StageChanged(InterventionStage.GUIDING, InterventionStage.OBSCURING))
+        assertTrue(lines.none { it.startsWith("A(시험): INTERVENTION_STAGE_CHANGED") }) // ACTIVE가 아니면 무시
+        core.evaluate(settings) // 14:20 → 판단 구간 밖이라 IDLE 유지
+        assertEquals(SessionState.IDLE, core.session)
+    }
+
+    @Test
+    fun fakeAIgnoresSameStageAndRecordsOwnFrom() {
+        val state = DevInterventionState(DevInterventionState.startTime(settings, now))
+        state.tickFor(6 * 60_000)
+        assertEquals(SessionState.CONFIRMATION, state.core.session)
+        state.driver.accept()
+        state.tickFor(1_000)
+        val core = state.core
+        core.dispatch(AppCommand.StageChanged(InterventionStage.OBSCURING, InterventionStage.GUIDING)) // 이미 GUIDING
+        assertTrue(state.logLines.none { it.contains("INTERVENTION_STAGE_CHANGED") })
+        core.dispatch(AppCommand.StageChanged(InterventionStage.OBSCURING, InterventionStage.OBSCURING)) // from이 틀려도
+        assertTrue(state.logLines.first().contains("INTERVENTION_STAGE_CHANGED(GUIDING → OBSCURING)"))
+        assertEquals(InterventionStage.OBSCURING, core.stage)
     }
 }

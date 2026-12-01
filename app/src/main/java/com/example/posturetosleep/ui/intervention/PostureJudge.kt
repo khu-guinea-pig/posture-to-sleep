@@ -11,14 +11,15 @@ enum class TargetSource {
     DEV_SENSOR_CAPTURE
 }
 
-/** 판정에 쓴 방식. */
+/**
+ * 판정에 쓴 값. 12-01부터 모두 main의 화면 내용 축 중력([com.example.posturetosleep.core.ContentAxes])이다.
+ * 예전의 회전벡터(몸 기준 가상 중력) 방식은 영역 판정과 값이 달라(가로로 돌리면 안내 숫자는 1°인데 흑백·안내가 뜸) 쓰지 않는다.
+ */
 enum class JudgeMethod(val label: String) {
-    /** 목표가 휴대폰을 세워 본(높은 베개) 자세 → 화면 회전만 보정한 중력([BodyFrame.preferContentFrame]). */
-    STEEP_CONTENT("중력(세워 봄)"),
-    /** 회전 행렬 + 고정한 머리 방향으로 만든 몸 기준 가상 중력([BodyFrame.virtualGravity]). */
-    ROTATION_VECTOR("회전벡터"),
-    /** 회전 행렬이 없거나 가상 중력을 만들 수 없을 때. 화면 회전만 보정한 중력. */
-    GRAVITY("중력")
+    /** 지금 센서값 하나(화면 내용 축 중력). 개입 전·판단 전 표시용. */
+    GRAVITY("중력(화면 내용 축)"),
+    /** 영역 판정과 같은 최근 윈도우 이동평균([GravityWindow.mean]). 개입 중 3D 안내는 이 값을 쓴다. */
+    WINDOW_MEAN("중력 이동평균(영역 판정과 같은 값)")
 }
 
 /**
@@ -35,7 +36,7 @@ class PostureInput(
 )
 
 /**
- * @property current 이번 판정에 실제로 쓴 현재 자세(방식에 따라 화면 회전 보정 중력 또는 몸 기준 가상 중력).
+ * @property current 이번 판정에 실제로 쓴 현재 자세(화면 내용 축 중력, 개입 중에는 영역 판정과 같은 이동평균).
  *   3D 안내([com.example.posturetosleep.ui.guide.GuideInput])에 넣으면 판정과 같은 좌표가 된다.
  * @property target 이번 판정의 목표. 후보 목표면 [com.example.posturetosleep.data.PostureCandidate.representativeGravity] 그대로.
  */
@@ -53,14 +54,12 @@ data class Judgement(
  * - 목표: 실제 흐름은 [setCandidateTarget](후보의 대표 중력을 **그대로**, 부호·방향 변환 없음).
  *   [captureCurrentAsTarget]은 개발자 시험 전용이며 [TargetSource.DEV_SENSOR_CAPTURE]로 구분된다.
  * - 머리 방향: [anchorHead]가 그 순간의 "내용 위쪽"을 3D 그대로([BodyFrame.headAxis3D]) 고정한다.
- *   [InterventionPresenter]가 수락(→ ACTIVE)과 재개(PAUSED → ACTIVE) 때 부른다.
- * - 판정 우선순위([judge]):
- *   1. 목표가 휴대폰을 세워 본 자세([BodyFrame.preferContentFrame]) → [JudgeMethod.STEEP_CONTENT]
- *   2. 회전 행렬과 고정한 머리 방향이 있고 가상 중력을 만들 수 있으면 → [JudgeMethod.ROTATION_VECTOR]
- *   3. 그 밖(회전 행렬이 없는 A 상태 포함) → [JudgeMethod.GRAVITY]
+ *   [InterventionPresenter]가 수락(→ ACTIVE)과 재개(PAUSED → ACTIVE) 때 부른다. 12-01부터 판정에도 3D 안내 회전에도
+ *   쓰지 않는다(안내는 화면 내용 방향 그대로). 회전 행렬 입력과의 호환을 위해 값만 남겨 둔다.
+ * - 판정([judge]·[judgeContent]): 12-01부터 main과 같은 화면 내용 축 중력만 쓴다([JudgeMethod]).
+ *   그래서 3D 안내의 좌우·위아래 숫자와 흑백·안내 표시 여부(영역 판정)가 같은 값에서 나온다.
  *
- * [시험 가정] 후보의 대표 중력은 측정 당시 세로 화면(내용 위쪽 = 휴대폰 위쪽)에서 모은 값으로 보고, 내용 기준 좌표로
- * 그대로 쓴다. 수집 때 화면 회전이 섞였는지는 C와 확인이 필요하다.
+ * 후보의 대표 중력은 main이 화면 내용 축으로 저장한 샘플에서 나온다(같은 축으로 그대로 비교).
  */
 class PostureJudge(private val thresholds: PostureThresholds = PostureThresholds()) {
     var target: GravityVector? = null
@@ -108,22 +107,18 @@ class PostureJudge(private val thresholds: PostureThresholds = PostureThresholds
         head = null
     }
 
-    /** 목표가 없거나 입력이 쓸 수 없으면 null. */
-    fun judge(input: PostureInput): Judgement? {
+    /** 지금 센서값 하나로 판정한다(화면 내용 축 중력). 목표가 없거나 입력을 쓸 수 없으면 null. */
+    fun judge(input: PostureInput): Judgement? =
+        contentGravity(input)?.let { judgeContent(it, JudgeMethod.GRAVITY) }
+
+    /**
+     * 이미 화면 내용 축으로 돌린 현재 자세로 판정한다. 개입 중에는 영역 판정의 이동평균([GravityWindow.mean])을 넣어
+     * 3D 안내와 흑백·안내 표시가 같은 값을 쓰게 한다. 목표가 없거나 값을 쓸 수 없으면 null.
+     */
+    fun judgeContent(current: GravityVector, method: JudgeMethod = JudgeMethod.WINDOW_MEAN): Judgement? {
         val goal = target ?: return null
         val from = source ?: return null
-        val content = contentGravity(input)
-        if (BodyFrame.preferContentFrame(goal)) {
-            return content?.let { c -> PostureDeviation.compute(c, goal, thresholds)?.let { Judgement(it, JudgeMethod.STEEP_CONTENT, from, c, goal) } }
-        }
-        val r = input.rotationMatrix
-        val h = head
-        if (r != null && h != null) {
-            BodyFrame.virtualGravity(r, h)?.let { virtual ->
-                PostureDeviation.compute(virtual, goal, thresholds)?.let { return Judgement(it, JudgeMethod.ROTATION_VECTOR, from, virtual, goal) }
-            }
-        }
-        return content?.let { c -> PostureDeviation.compute(c, goal, thresholds)?.let { Judgement(it, JudgeMethod.GRAVITY, from, c, goal) } }
+        return PostureDeviation.compute(current, goal, thresholds)?.let { Judgement(it, method, from, current, goal) }
     }
 
     private fun contentGravity(input: PostureInput): GravityVector? {

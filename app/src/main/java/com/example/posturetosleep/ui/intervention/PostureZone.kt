@@ -13,7 +13,7 @@ import kotlin.math.sqrt
 enum class PostureZone { OUTSIDE, WITHIN }
 
 /**
- * [개발자 모드 전용 조절] 판단 윈도우 길이(ms). null이면 [ZoneConfig] 기본값(3초).
+ * [개발자 모드 전용 조절] 판단 윈도우 길이(ms). null이면 [ZoneConfig] 기본값(2초).
  * 개발자 흐름 시험의 슬라이더가 바꾸고 기기에 저장한다(디버그 빌드에서만 메뉴가 보인다).
  */
 object ZoneWindowSetting {
@@ -23,16 +23,53 @@ object ZoneWindowSetting {
 }
 
 /**
- * 자세 판단 설정(11-30: 최근 N초 이동평균, 1초마다 다시 계산. 10초는 지연이 커서 기본 2초로 줄임(사용자 선택)).
+ * [개발자 모드 전용 조절] 목표 밖 기준 각도와 히스테리시스(12-01 실기기 피드백).
+ * 기본은 20°(12-01, 팀 논의 필요), 돌아올 때 기준 = 목표 밖 기준 − [HYSTERESIS_GAP_DEGREES]°(main 설계와 같은 5° 차이).
+ * 히스테리시스를 끄면 기준 근처에서 1초마다 목표 안/밖이 바뀌어(흑백·가림·안내·단계 기록 반복) 기본으로 켠다.
+ * 개발자 흐름 시험에서 15°/20°/25°/30°와 히스테리시스 켬·끔을 골라 시험한다(디버그 빌드에서는 실제 개입에도 같은 값).
+ * 저장·불러오기는 [ZoneWindowStore](디버그 빌드에서만 불러온다).
+ */
+object ZoneThresholdSetting {
+    /** 고를 수 있는 목표 밖 기준(°). */
+    val CHOICES = listOf(15.0, 20.0, 25.0, 30.0)
+    /** 히스테리시스를 켰을 때 돌아올 때 기준 = 목표 밖 기준 − 이 값. */
+    const val HYSTERESIS_GAP_DEGREES = 5.0
+
+    /** null이면 기본값([ZoneConfig.DEFAULT_OUTSIDE_DEGREES]). */
+    @Volatile var outsideDegrees: Double? = null
+    @Volatile var hysteresis: Boolean = true
+
+    /** 개발자 조절값이 기본(20°, 히스테리시스 켬)과 다르게 정해져 있으면 true. */
+    val isOverridden: Boolean get() = outsideDegrees != null || !hysteresis
+
+    /** 지금 설정의 (목표 밖 기준, 돌아올 때 기준). */
+    fun thresholds(): Pair<Double, Double> {
+        val out = outsideDegrees ?: ZoneConfig.DEFAULT_OUTSIDE_DEGREES
+        return out to if (hysteresis) out - HYSTERESIS_GAP_DEGREES else out
+    }
+
+    /** 화면 표시용 설명. 예: "15° 초과 → 밖 · 15° 이하 → 안". */
+    fun label(): String {
+        val (out, back) = thresholds()
+        return if (out == back) "${deg(out)}° 초과 → 밖 · ${deg(back)}° 이하 → 안"
+        else "${deg(out)}° 초과 → 밖 · 밖에서는 ${deg(back)}° 이하 → 안"
+    }
+
+    private fun deg(v: Double) = if (v % 1.0 == 0.0) v.toInt().toString() else v.toString()
+}
+
+/**
+ * 자세 판단 설정(11-30: 최근 N초 이동평균, 1초마다 다시 계산. 10초는 지연이 커서 줄임. 12-01 사용자 결정: 기본 3초).
  *
- * 히스테리시스: 강한 개입 시작 기준 [enterOutsideDegrees](15°)를 넘으면 목표 밖, 목표 밖에서는 해제 기준
- * [returnWithinDegrees](10°) 이하로 돌아와야 목표 안. 15° 근처에서 상태가 반복해서 바뀌지 않게 한다.
+ * 기준(12-01): [enterOutsideDegrees](20°)를 넘으면 목표 밖, 목표 밖에서는 [returnWithinDegrees](15°) 이하로 돌아와야 목표 안.
+ * 판정 각도는 main 그대로 화면 내용 축 중력의 최근 윈도우 평균과 목표 사이의 전체 각도 하나다(좌우·위아래 따로 보지 않음).
+ * 개발자 모드에서 15°/20°/25°/30°·히스테리시스 켬/끔을 시험한다([ZoneThresholdSetting]).
  */
 data class ZoneConfig(
     /** 이 각도를 넘으면 목표 밖(흑백 + 3D 안내). */
-    val enterOutsideDegrees: Double = 15.0,
-    /** 목표 밖에서 이 각도 이하로 돌아오면 목표 안(컬러 + 모서리 가림). */
-    val returnWithinDegrees: Double = 10.0,
+    val enterOutsideDegrees: Double = DEFAULT_OUTSIDE_DEGREES,
+    /** 목표 밖에서 이 각도 이하로 돌아오면 목표 안(컬러 + 모서리 가림). 기본은 [enterOutsideDegrees] − 5°. */
+    val returnWithinDegrees: Double = enterOutsideDegrees - ZoneThresholdSetting.HYSTERESIS_GAP_DEGREES,
     /** 평균 대상 윈도우(시간 기준). 항상 최근 [windowMs]. 11-30: 10초 → 2초(사용자 실기기 선택). */
     val windowMs: Long = DEFAULT_WINDOW_MS,
     /** 판단 주기. 1초마다 최근 윈도우 이동평균을 다시 계산한다. */
@@ -56,7 +93,13 @@ data class ZoneConfig(
     }
 
     companion object {
-        const val DEFAULT_WINDOW_MS = 2_000L
+        /** 12-01 사용자 결정 3초: A가 1초마다 주는 값 3개를 평균(2초는 2개뿐이라 손떨림이 그대로 반영됨). */
+        const val DEFAULT_WINDOW_MS = 3_000L
+        /**
+         * 목표 밖 기준 기본값. 12-01 실기기 시험(유지 중 흔들림 약 6°, 의도적 이탈 25° 이상)으로 사용자가 15° → 20°로 정함
+         * (돌아올 때 15°). 팀은 15°로 합의했었으므로 팀 논의 필요.
+         */
+        const val DEFAULT_OUTSIDE_DEGREES = 20.0
 
         /** 윈도우 길이만 바꾼 설정(처음 수집 시간·최소 샘플 수도 같이 맞춘다). */
         fun forWindow(windowMs: Long) = ZoneConfig(windowMs = windowMs)
@@ -150,7 +193,7 @@ data class ZoneReading(
  * - 수집 시작 후 [ZoneConfig.warmupMs](윈도우 길이) 동안은 판단하지 않는다.
  * - 그 뒤로는 [ZoneConfig.decisionIntervalMs](1초)마다 최근 윈도우 샘플만으로 평균을 다시 내 목표와 비교한다.
  *   윈도우마다 한 번 내는 고정 구간 평균이 아니다. 순간값으로는 판단하지 않는다.
- * - 히스테리시스: 15° 초과 → 목표 밖, 목표 밖에서는 10° 이하로 와야 목표 안.
+ * - 기준: 20° 초과 → 목표 밖, 목표 밖에서는 [ZoneConfig.returnWithinDegrees](기본 15°) 이하로 와야 목표 안.
  * - 데이터 부족·끊김: 판단하지 않고 지금 영역을 유지한다. 윈도우가 완전히 비면(윈도우 넘게 샘플 없음) 다시
  *   10초를 모은 뒤 판단한다(그동안도 마지막 영역 유지).
  */
@@ -162,9 +205,18 @@ class PostureZoneTracker(config: ZoneConfig = ZoneConfig()) {
     /** [개발자 모드] 윈도우 길이를 바꾼다. 바뀌면 처음부터 다시 모은다(마지막 영역은 유지). */
     fun setWindowMs(ms: Long) {
         if (ms == config.windowMs) return
-        config = ZoneConfig.forWindow(ms)
+        config = ZoneConfig.forWindow(ms).copy(
+            enterOutsideDegrees = config.enterOutsideDegrees,
+            returnWithinDegrees = config.returnWithinDegrees
+        )
         window.windowMs = ms
         clearWindow()
+    }
+
+    /** [개발자 모드] 기준 각도를 바꾼다. 윈도우는 그대로 두고 다음 판단부터 새 기준을 쓴다. */
+    fun setThresholds(outsideDegrees: Double, returnDegrees: Double) {
+        if (outsideDegrees == config.enterOutsideDegrees && returnDegrees == config.returnWithinDegrees) return
+        config = config.copy(enterOutsideDegrees = outsideDegrees, returnWithinDegrees = returnDegrees)
     }
 
     var zone: PostureZone? = null
@@ -210,7 +262,7 @@ class PostureZoneTracker(config: ZoneConfig = ZoneConfig()) {
         return ZoneReading(zone, angle, window.spreadDegrees(), window.size, ZoneStatus.JUDGED)
     }
 
-    /** 히스테리시스. 부동소수 오차로 정확히 기준값인 각도가 반대로 판정되지 않게 아주 작은 여유를 둔다. */
+    /** 기준 비교(히스테리시스가 있으면 밖에서는 돌아올 때 기준). 부동소수 오차로 정확히 기준값인 각도가 반대로 판정되지 않게 아주 작은 여유를 둔다. */
     private fun next(current: PostureZone?, angle: Double): PostureZone = when (current) {
         PostureZone.OUTSIDE -> if (angle <= config.returnWithinDegrees + EPS) PostureZone.WITHIN else PostureZone.OUTSIDE
         else -> if (angle > config.enterOutsideDegrees + EPS) PostureZone.OUTSIDE else PostureZone.WITHIN

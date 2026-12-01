@@ -251,7 +251,7 @@ class PostureTestScreen(
         resultText.text = buildString {
             appendLine("효과 적용: ${if (state.effectsOn) "예" else "아니오"}")
             appendLine("자세 영역: ${state.zone ?: "판단 전"} (${state.status.label}, 최근 윈도우 샘플 ${state.samples}개)")
-            appendLine("각도(최근 윈도우 이동평균): ${state.angleDegrees?.let { fmt(it) } ?: "-"}° (15° 초과 → 밖, 밖에서는 10° 이하 → 안)")
+            appendLine("각도(최근 윈도우 이동평균): ${state.angleDegrees?.let { fmt(it) } ?: "-"}° (${ZoneThresholdSetting.label()})")
             append("효과: ${when { state.grayscale -> "흑백"; state.cornerMask -> "모서리 가림"; else -> "없음" }}")
         }
 

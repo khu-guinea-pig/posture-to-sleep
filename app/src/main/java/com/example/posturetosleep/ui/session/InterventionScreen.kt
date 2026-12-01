@@ -98,7 +98,7 @@ class InterventionScreen(
         notice.visibility = View.GONE
         effectSection.visibility = if (!v.paused && !v.targetMissing) View.VISIBLE else View.GONE
         effectLabel.text = when (v.zone) {
-            PostureZone.WITHIN -> "컬러 화면 · 모서리 가림"
+            PostureZone.WITHIN -> "컬러 화면 · 화면 살짝 가림"
             PostureZone.OUTSIDE -> "흑백 화면 · 자세 안내"
             null -> "자세 확인 중"
         }

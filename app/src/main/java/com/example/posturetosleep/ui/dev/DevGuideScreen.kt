@@ -15,10 +15,11 @@ import com.example.posturetosleep.ui.design.DesignKit
 import com.example.posturetosleep.ui.design.DesignTokens
 import com.example.posturetosleep.ui.design.DesignTokens.Palette
 import com.example.posturetosleep.ui.guide.GuideInput
-import com.example.posturetosleep.ui.guide.GuideOrientationTracker
 import com.example.posturetosleep.ui.guide.PostureGuideView
 import com.example.posturetosleep.ui.guide.render
 import com.example.posturetosleep.ui.intervention.Judgement
+import com.example.posturetosleep.ui.intervention.PostureAngle
+import com.example.posturetosleep.ui.intervention.ZoneThresholdSetting
 import com.example.posturetosleep.ui.intervention.PostureJudge
 import com.example.posturetosleep.ui.intervention.TargetSource
 import com.example.posturetosleep.ui.intervention.dev.DevPostureSensor
@@ -70,10 +71,10 @@ class DevGuideScreen(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val judge get() = state.judge
     // 센서는 Context를 잡으므로 보존하지 않는다. 보존된 판정기로 새로 만들고, 켜져 있었으면 붙을 때 한 번 다시 켠다.
-    private val sensor = DevPostureSensor(c, state.judge)
+    // 12-01: 실제 개입과 같은 입력(중력 센서, 1초마다 새 값, 회전 행렬 없음)
+    private val sensor = DevPostureSensor(c, state.judge, likeRealIntervention = true)
     private val candidates get() = state.candidates
     private var shownLogVersion = -1
-    private val orientation = GuideOrientationTracker()
     private val guideBox = FrameLayout(c).apply {
         background = DesignKit.roundRect(c, Palette.NIGHT, DesignTokens.Radius.CARD)
         clipToOutline = true
@@ -108,7 +109,6 @@ class DevGuideScreen(
             addView(DesignKit.card(c).apply { addView(status) }, DesignKit.cardParams(c))
             addView(sensorSwitch)
             addView(DesignKit.outlineButton(c, "지금 자세를 목표로 (센서 캡처)") { capture() }, DesignKit.buttonParams(c))
-            addView(DesignKit.outlineButton(c, "머리 방향 다시 고정 (지금 자세)") { anchor() }, DesignKit.buttonParams(c))
             addView(DesignKit.sectionTitle(c, "시험 후보 (${CandidateListModel.TEST_BANNER})"))
             addView(candidateRows)
             addView(DesignKit.sectionTitle(c, "기록 (이 화면 안에만)"))
@@ -143,20 +143,21 @@ class DevGuideScreen(
         val input = if (sensor.running) sensor.input() else null
         val j = input?.let { judge.judge(it) }
         lastJudgement = j
-        orientation.update(input?.rotationMatrix, judge.head, input?.displayRotation ?: 0)
         val target = judge.target
         val g = guide
         if (g != null && target != null) {
-            val guideInput = if (j != null) GuideInput.from(j, orientation = orientation) else GuideInput(current = null, target = target)
+            val guideInput = if (j != null) GuideInput.from(j, limitDegrees = ZoneThresholdSetting.thresholds().first) else GuideInput(current = null, target = target)
             g.render(guideInput, SystemClock.elapsedRealtime())
         }
         status.text = buildString {
             appendLine("목표 출처: ${sourceLabel(judge.source)}${judge.candidateId?.let { " ($it)" } ?: ""}")
             appendLine("목표 벡터: ${target?.let { "(${f(it.x)}, ${f(it.y)}, ${f(it.z)})" } ?: "없음"}")
-            appendLine("머리 방향: ${if (judge.head != null) "고정됨" else "없음(중력 방식)"} · 센서: ${if (sensor.running) "켜짐" else "꺼짐"}")
+            appendLine("센서: ${if (sensor.running) "켜짐" else "꺼짐"} · 안내는 화면 내용 방향 그대로(회전 없음)")
             if (j != null) {
-                appendLine("판정값: ${f(j.result.equivalentDegrees)} (20 = 경계)")
-                appendLine("좌우: ${f(j.result.rollDiffDegrees)}° · 위아래: ${f(j.result.pitchDiffDegrees)}°")
+                // 12-01: 개입의 목표 안/밖과 같은 값(화면 내용 축 중력 사이 각도)을 보여 준다. 이 화면은 순간값(이동평균 없음).
+                val angle = PostureAngle.degreesBetween(j.current, j.target)
+                appendLine("목표와 각도: ${angle?.let { f(it) } ?: "-"}° (개입 기준: ${ZoneThresholdSetting.label()})")
+                appendLine("좌우(옆 기울기): ${f(j.result.sideDegrees)}° · 위아래: ${f(j.result.pitchDiffDegrees)}° · 전체: ${f(j.result.totalDegrees)}°")
                 append("판정 방식: ${j.method.label}")
             } else append(when {
                 target == null -> "판정: 목표를 먼저 정하세요(시험 후보 또는 센서 캡처)"
@@ -186,18 +187,12 @@ class DevGuideScreen(
     private fun choose(label: String, candidate: PostureCandidate) {
         judge.setCandidateTarget(candidate)
         scope.launch { candidates.select(candidate.candidateId) } // 이 시험 객체 안에만 남는다
-        val anchored = sensor.input()?.let { judge.anchorHead(it) } == true
-        note("시험 후보 목표: $label" + if (anchored) " · 머리 방향 고정" else "")
+        note("시험 후보 목표: $label")
     }
 
     private fun capture() {
         val input = sensor.input() ?: run { note("센서값이 없어요(센서를 먼저 켜세요)"); return }
-        note(if (judge.captureCurrentAsTarget(input)) "지금 자세를 시험 목표로 저장(머리 방향 고정)" else "저장하지 못했어요")
-    }
-
-    private fun anchor() {
-        val input = sensor.input() ?: run { note("센서값이 없어요"); return }
-        note(if (judge.anchorHead(input)) "머리 방향 고정" else "회전 행렬이 없어 고정하지 못했어요")
+        note(if (judge.captureCurrentAsTarget(input)) "지금 자세를 시험 목표로 저장" else "저장하지 못했어요")
     }
 
     private fun attachGuide() {
@@ -211,7 +206,6 @@ class DevGuideScreen(
         val g = guide ?: return
         guide = null
         guideBox.removeView(g) // 떼면 Filament 엔진·모델이 해제된다
-        orientation.reset()
     }
 
     /** 기록은 보존 상태에 쌓는다(회전 뒤에도 남음). */

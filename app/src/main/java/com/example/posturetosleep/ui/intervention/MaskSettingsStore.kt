@@ -103,14 +103,33 @@ class MaskSettingsStore(context: Context) {
     }
 }
 
-/** [개발자 모드 전용] 판단 윈도우 길이 조절값을 기기에 저장하고 [ZoneWindowSetting]에 반영한다. */
+/**
+ * [개발자 모드 전용] 판단 윈도우 길이·기준 각도·히스테리시스 조절값을 기기에 저장하고
+ * [ZoneWindowSetting]·[ZoneThresholdSetting]에 반영한다(디버그 빌드에서만 불러온다).
+ */
 object ZoneWindowStore {
     private const val PREFS = "ui_zone_settings"
     private const val KEY = "window_ms"
+    private const val KEY_OUTSIDE = "outside_degrees"
+    private const val KEY_HYSTERESIS = "hysteresis"
 
     fun load(context: Context) {
-        val v = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY, -1L)
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val v = prefs.getLong(KEY, -1L)
         ZoneWindowSetting.overrideMs = v.takeIf { it in ZoneWindowSetting.MIN_MS..ZoneWindowSetting.MAX_MS }
+        val out = prefs.getFloat(KEY_OUTSIDE, -1f).toDouble()
+        ZoneThresholdSetting.outsideDegrees = out.takeIf { it in ZoneThresholdSetting.CHOICES }
+        ZoneThresholdSetting.hysteresis = prefs.getBoolean(KEY_HYSTERESIS, true)
+    }
+
+    /** 기준 각도(null = 기본 20°)와 히스테리시스 켬/끔을 저장한다. */
+    fun saveThresholds(context: Context, outsideDegrees: Double?, hysteresis: Boolean) {
+        ZoneThresholdSetting.outsideDegrees = outsideDegrees
+        ZoneThresholdSetting.hysteresis = hysteresis
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .apply { if (outsideDegrees == null) remove(KEY_OUTSIDE) else putFloat(KEY_OUTSIDE, outsideDegrees.toFloat()) }
+            .putBoolean(KEY_HYSTERESIS, hysteresis)
+            .apply()
     }
 
     fun save(context: Context, ms: Long) {

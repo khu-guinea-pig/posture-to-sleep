@@ -34,7 +34,7 @@ enum class FrostTone(val label: String, val rgb: Int) {
  * 크기를 짧은 변 기준으로 잡아 화면 방향·해상도가 달라도 같은 비율로 보인다.
  */
 data class MaskSettings(
-    val style: MaskStyle = MaskStyle.BLACK,
+    val style: MaskStyle = MaskStyle.MOVING_STRIPE,
     /** 모서리 가림 크기(짧은 변 대비 비율). */
     val sizeFraction: Float = 0.7f,
     /** 곡선 모양 지수 p(곡률). */
@@ -50,13 +50,13 @@ data class MaskSettings(
     /** 유리 가림 불투명도(최종). */
     val frostedAlpha: Float = 0.45f,
     val frostTone: FrostTone = FrostTone.WHITE,
-    val stripeWidthFraction: Float = 0.07f,
+    val stripeWidthFraction: Float = 0.10f,
     val circleDiameterFraction: Float = 0.30f,
     val movingAlpha: Float = 0.65f,
     val movementPeriodSeconds: Int = 10,
     val movingFrosted: Boolean = false,
     val rectangleWidthFraction: Float = 0.30f,
-    val stripeGradientFraction: Float = 0f,
+    val stripeGradientFraction: Float = 0.30f,
     val circleGradientFraction: Float = 0.08f,
     val rectangleGradientFraction: Float = 0f,
     val rectangleAlpha: Float = 0.65f,
@@ -64,7 +64,7 @@ data class MaskSettings(
     val rectangleFrosted: Boolean = false,
     val stripeAlpha: Float = 0.65f,
     val circleAlpha: Float = 0.65f,
-    val stripePeriodSeconds: Int = 10,
+    val stripePeriodSeconds: Int = 20,
     val circlePeriodSeconds: Int = 10,
     val stripeFrosted: Boolean = false,
     val circleFrosted: Boolean = false
@@ -107,7 +107,8 @@ data class MaskSettings(
 
     companion object {
         /**
-         * 실제 개입 기본값(11-30 사용자 결정: 검정, 크기 70%, 곡률 2.7, 경계 0.25, 불투명도 60%).
+         * 실제 개입 기본값(12-01 사용자 결정: 이동 세로줄, 줄 너비 10%, 재질 검정, 그라데이션 30%, 불투명도 65%,
+         * 이동 주기 20초, 곡률 2.7. 11-30 기본값이던 검정 모서리 값은 그 방식을 고를 때 그대로 쓴다).
          * 개발자 모드 "화면 가림 비교 시험"에서 바꾼 값([MaskSettingsStore])이 있으면 실제 개입도 그 값을 쓴다.
          */
         val REAL_INTERVENTION = MaskSettings()

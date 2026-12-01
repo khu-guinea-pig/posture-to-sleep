@@ -52,6 +52,8 @@ object UiText {
     const val DECLINE_NOTE = "10분 뒤 다시 물어볼게요"
     const val TEST_BANNER = "시험 흐름 · 기록·서버 저장 안 함"
     const val TARGET_MISSING = "목표 자세 연결 전이라 안내와 효과를 걸지 않아요."
+    /** 개입 시작 알림의 효과 설명(12-01 사용자 확정 문구). */
+    const val INTERVENTION_EFFECT = "목표 자세에서 벗어나면 화면이 흑백으로 바뀌고 자세 안내가 나와요. 목표 자세일 때는 화면을 살짝 가려요."
 }
 
 /** 입력 한 묶음. 모두 호출자가 넣는다(시각 포함). */
@@ -86,7 +88,7 @@ object InterventionUiModel {
         return InterventionView.Confirm(
             question = c.question,
             notice = c.notice,
-            targetLine = i.windowTarget?.let { "목표 취침 ${it.format(HM)} · 자세에 따라 화면을 흑백으로 바꾸거나 모서리를 살짝 가려요." }
+            targetLine = i.windowTarget?.let { "목표 취침 ${it.format(HM)} · ${UiText.INTERVENTION_EFFECT}" }
         )
     }
 
@@ -96,9 +98,9 @@ object InterventionUiModel {
         val (title, subtitle) = when {
             paused -> "일시정지 중" to "자세 판정과 화면 효과가 멈췄어요. 다시 시작하면 지금 자세부터 다시 판단해요."
             !i.hasTarget -> "목표 자세로 안내" to UiText.TARGET_MISSING
-            zone == PostureZone.WITHIN -> "목표 자세예요" to "이 자세를 유지해 주세요. 화면 모서리만 살짝 가려요."
+            zone == PostureZone.WITHIN -> "목표 자세예요" to "이 자세를 유지해 주세요. 화면을 살짝 가려요."
             zone == PostureZone.OUTSIDE -> "목표 자세로 바꿔 주세요" to "목표 자세가 되면 화면 색이 돌아와요."
-            else -> "자세를 확인하고 있어요" to "잠시 자세를 살펴본 뒤 화면 효과를 시작해요. 안내를 보며 목표 자세를 잡아 주세요."
+            else -> "자세를 확인하고 있어요" to "잠시 자세를 살펴본 뒤 화면 효과를 시작해요."
         }
         return InterventionView.Running(
             zone = zone,
@@ -108,9 +110,9 @@ object InterventionUiModel {
             targetMissing = !i.hasTarget,
             saturationPercent = if (paused) 100 else percent(i.appliedSaturation),
             remaining = i.sessionTarget?.let { remaining(i.now, it) },
-            // 11-30 결정: 3D 자세 안내는 목표 안이 아닐 때(목표 밖·처음 윈도우 판단 전). 목표 안에서는 카드 안내도 내린다.
-            // 다른 앱 위 3D 팝업은 흑백(목표 밖)일 때만 뜬다(InterventionHost.wantsAlertGuide).
-            showGuide = !paused && i.hasTarget && zone != PostureZone.WITHIN
+            // 12-01 결정: 3D 자세 안내는 목표 밖(흑백)이라고 판단했을 때만. 판단 전·목표 안에서는 보이지 않는다.
+            // 다른 앱 위 3D 팝업도 같은 조건이다(InterventionHost.wantsAlertGuide).
+            showGuide = !paused && i.hasTarget && zone == PostureZone.OUTSIDE
         )
     }
 

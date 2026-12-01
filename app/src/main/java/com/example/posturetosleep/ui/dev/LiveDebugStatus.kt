@@ -32,7 +32,7 @@ class LiveDebugStatus(
         trigger().medianLux?.takeIf { collecting() }?.let { String.format(Locale.US, "%.1f lux", it) }
 
     override fun postureAngleDiff(): String? =
-        effect()?.angleDegrees?.let { String.format(Locale.US, "%.1f° (이동평균, 15° 초과 밖 · 10° 이하 안)", it) }
+        effect()?.angleDegrees?.let { String.format(Locale.US, "%.1f° (이동평균, %s)", it, com.example.posturetosleep.ui.intervention.ZoneThresholdSetting.label()) }
 
     override fun postureZone(): String? = effect()?.let { DebugStatusFormat.zone(it) }
 

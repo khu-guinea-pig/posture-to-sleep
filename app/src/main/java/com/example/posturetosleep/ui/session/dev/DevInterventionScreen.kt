@@ -1,6 +1,8 @@
 package com.example.posturetosleep.ui.session.dev
 
 import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
 import android.view.View
@@ -11,7 +13,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import com.example.posturetosleep.core.ContentAxes
 import com.example.posturetosleep.core.SessionState
+import com.example.posturetosleep.ui.intervention.PostureAngle
 import com.example.posturetosleep.ui.design.DesignKit
 import com.example.posturetosleep.ui.design.DesignTokens
 import com.example.posturetosleep.ui.design.DesignTokens.Palette
@@ -19,6 +23,7 @@ import com.example.posturetosleep.ui.intervention.dev.DevPostureSensor
 import com.example.posturetosleep.ui.session.InterventionHost
 import com.example.posturetosleep.ui.intervention.MaskSettingsStore
 import com.example.posturetosleep.ui.intervention.ZoneConfig
+import com.example.posturetosleep.ui.intervention.ZoneThresholdSetting
 import com.example.posturetosleep.ui.intervention.ZoneWindowSetting
 import com.example.posturetosleep.ui.intervention.ZoneWindowStore
 import com.example.posturetosleep.ui.session.SafeTicker
@@ -55,9 +60,15 @@ class DevInterventionScreen(
     // 보존된 driver를 넘긴다(새로 만들지 않음) -> 회전 뒤 명령을 다시 보내지 않는다.
     private val maskStore = MaskSettingsStore(c)
     private val host = InterventionHost(c, state.core, state.candidates, settingsStore, filterTarget = stage,
-        clock = state.clock, autoTick = false, driver = state.driver, mask = { maskStore.load() })
+        clock = state.clock, autoTick = false, driver = state.driver, mask = { maskStore.load() },
+        // 12-01: 가상 자동 회전으로 판정할 때 안내 화면도 (가상 − 실제 화면 회전)만큼 돌린다(판정과 같은 중력에서 나온 방향).
+        guideQuarterTurns = { if (state.virtualRotation) sensor.virtual.rotation - sensor.lastSystemRotation else 0 })
     // 센서는 Context를 잡으므로 보존하지 않는다. 보존된 판정기(목표·머리 방향)로 새로 만들고, 켜져 있었으면 붙을 때 다시 켠다.
-    private val sensor = DevPostureSensor(c, state.driver.presenter.judge)
+    // 12-01: 실제 개입과 같은 입력(중력 센서, 1초마다 새 값, 회전 행렬 없음, 기기 기본 화면 회전)
+    private val sensor = DevPostureSensor(c, state.driver.presenter.judge, likeRealIntervention = true,
+        useVirtualRotation = { state.virtualRotation })
+    /** [12-01 시험] 가상 자동 회전으로 판정(개발자 시험에서만. 실제 개입은 시스템 화면 회전). */
+    private val virtualSwitch = CheckBox(c).apply { text = "가상 자동 회전으로 판정(시험: 화면 회전 대신 중력으로 방향 계산)" }
     private var realtime: Boolean
         get() = state.realtime
         set(v) { state.realtime = v }
@@ -68,7 +79,7 @@ class DevInterventionScreen(
         text = if (sensor.available) "실제 센서 쓰기(끄면 슬라이더)" else "실제 센서 없음(슬라이더만)"
         isEnabled = sensor.available
     }
-    /** [개발자 모드] 판단 윈도우 길이 2~10초(기본 2초). 실제 개입에도 같은 값이 쓰인다(디버그 빌드). */
+    /** [개발자 모드] 판단 윈도우 길이 2~10초(기본 3초). 실제 개입에도 같은 값이 쓰인다(디버그 빌드). */
     private val windowLabel = DesignKit.text(c, "", DesignTokens.Type.CAPTION, Palette.TEXT, bold = true)
     private val windowSlider = SeekBar(c).apply {
         max = ((ZoneWindowSetting.MAX_MS - ZoneWindowSetting.MIN_MS) / 1_000L).toInt()
@@ -84,6 +95,10 @@ class DevInterventionScreen(
             override fun onStopTrackingTouch(s: SeekBar) = Unit
         })
     }
+    /** [개발자 모드] 목표 밖 기준 15°/20°와 히스테리시스(12-01). 실제 개입에도 같은 값이 쓰인다(디버그 빌드). */
+    private val thresholdLabel = DesignKit.text(c, "", DesignTokens.Type.CAPTION, Palette.TEXT, bold = true)
+    /** 12-01: 자세 기록 상태·자동 회전 설정. */
+    private val recorderLabel = DesignKit.text(c, "", DesignTokens.Type.CAPTION, Palette.TEXT, bold = true)
     private val tools = ScrollView(c)
     private lateinit var toolsButton: TextView
 
@@ -135,13 +150,81 @@ class DevInterventionScreen(
 
     private fun step() {
         run {
-            if (realtime) clock.advance(TICK_MS)
+            // 12-01: 실시간이면 실제로 흐른 시간만큼 앞당긴다(틱이 늦어져도 실제 시계와 같이 간다, 실제 개입과 같게).
+            val nowReal = SystemClock.elapsedRealtime()
+            val elapsed = lastStepRealMs?.let { (nowReal - it).coerceIn(0L, MAX_STEP_MS) } ?: TICK_MS
+            lastStepRealMs = nowReal
+            if (realtime) clock.advance(elapsed)
             core.posture = if (sensor.running) sensor.input() else null
             core.evaluate(settingsStore.load())
             host.tick()
+            recordRow(nowReal)
             updateStatus()
             renderLog()
         }
+    }
+
+    /** 12-01: 자세 기록 중이면 새 센서값마다 한 줄(실제 개입과 같은 입력·판정 값). */
+    private fun recordRow(nowReal: Long) {
+        val rec = state.recorder
+        if (!rec.recording) return
+        val input = core.posture
+        if (rec.record(input) { recordRowOf(input, nowReal) }) recorderLabel.text = recorderText()
+    }
+
+    private fun recordRowOf(input: com.example.posturetosleep.ui.intervention.PostureInput?, nowReal: Long): PostureRecordRow {
+        val p = host.driver.presenter
+        val raw = input?.gravity
+        val system = if (input != null) sensor.lastSystemRotation else null
+        val virtual = if (input != null) sensor.virtual.rotation else null
+        val content = raw?.let { ContentAxes.fromDevice(it, system ?: 0) }
+        val vContent = raw?.let { ContentAxes.fromDevice(it, virtual ?: 0) }
+        val target = p.controller.target
+        val e = host.driver.lastFrame?.effect
+        val j = host.driver.lastJudgement
+        // 기준·윈도우는 지금 적용되는 개발자 설정 값(세션 전에는 tracker에 아직 반영되지 않으므로 설정에서 읽는다).
+        val (outside, back) = ZoneThresholdSetting.thresholds()
+        return PostureRecordRow(
+            wall = ZonedDateTime.now(SleepWindows.ZONE), elapsedMs = nowReal, scenario = state.recorder.scenario,
+            session = core.session.name, autoRotate = autoRotate(), displayRotation = system,
+            virtualRotation = virtual, virtualMode = state.virtualRotation, virtualContent = vContent,
+            virtualInstantDegrees = if (vContent != null && target != null) PostureAngle.degreesBetween(vContent, target) else null,
+            raw = raw, content = content, target = target,
+            instantDegrees = if (content != null && target != null) PostureAngle.degreesBetween(content, target) else null,
+            meanDegrees = e?.angleDegrees, sideDegrees = j?.result?.sideDegrees, pitchDegrees = j?.result?.pitchDiffDegrees,
+            zone = e?.takeIf { it.effectsOn }?.zone?.name ?: "-", status = e?.status?.name ?: "-", samples = e?.samples ?: 0,
+            outsideDegrees = outside, returnDegrees = back, windowMs = ZoneWindowSetting.overrideMs ?: ZoneConfig.DEFAULT_WINDOW_MS
+        )
+    }
+
+    /** 자동 회전 설정(1 = 켬). 읽지 못하면 null. */
+    private fun autoRotate(): Int? =
+        runCatching { Settings.System.getInt(c.contentResolver, Settings.System.ACCELEROMETER_ROTATION) }.getOrNull()
+
+    private fun toggleRecording() {
+        val rec = state.recorder
+        if (rec.recording) {
+            rec.stop()
+            note("자세 기록 끝: ${rec.file?.name} (${rec.rows}줄)")
+        } else {
+            val f = rec.start(java.io.File(c.filesDir, "posture_logs"), ZonedDateTime.now(SleepWindows.ZONE))
+            note("자세 기록 시작: ${f.name}" + if (!sensor.running) " · 실제 센서를 켜야 줄이 쌓여요" else "")
+        }
+        recorderLabel.text = recorderText()
+    }
+
+    private fun setScenario(s: PostureScenario) {
+        state.recorder.scenario = s
+        note("구간 표시: ${s.label}")
+        recorderLabel.text = recorderText()
+    }
+
+    private fun recorderText(): String {
+        val rec = state.recorder
+        val rotate = when (autoRotate()) { 1 -> "켬"; 0 -> "꺼짐(휴대폰을 돌리면 자세가 바뀐 것으로 계산돼요)"; else -> "알 수 없음" }
+        return "자세 기록: " + (if (rec.recording) "기록 중 ${rec.file?.name} · ${rec.rows}줄" else "꺼짐") +
+            " · 지금 구간: ${rec.scenario.label}\n자동 회전: $rotate · 화면 회전 ${sensor.lastSystemRotation * 90}° / 가상 ${sensor.virtual.rotation * 90}°" +
+            if (state.virtualRotation) " (가상으로 판정 중)" else ""
     }
 
     private fun header() = LinearLayout(c).apply {
@@ -203,6 +286,24 @@ class DevInterventionScreen(
         addView(sensorSwitch)
         addView(windowLabel)
         addView(windowSlider)
+        addView(recorderLabel.apply { text = recorderText() })
+        addView(virtualSwitch.apply {
+            isChecked = state.virtualRotation
+            setOnCheckedChangeListener { _, on ->
+                state.virtualRotation = on
+                note(if (on) "가상 자동 회전으로 판정(시험)" else "시스템 화면 회전으로 판정(실제 개입과 같음)")
+            }
+        })
+        addView(row("자세 기록 시작/끝" to { toggleRecording() }, "구간 표시 없음" to { setScenario(PostureScenario.NONE) }))
+        addView(row("목표 유지" to { setScenario(PostureScenario.HOLD) }, "작은 움직임" to { setScenario(PostureScenario.SMALL) }))
+        addView(row("의도적 이탈" to { setScenario(PostureScenario.DEPART) }, "휴대폰 회전" to { setScenario(PostureScenario.ROTATE) }))
+        addView(thresholdLabel)
+        addView(row(*ZoneThresholdSetting.CHOICES.map { deg ->
+            "기준 ${deg.toInt()}°" to { setThreshold(deg, ZoneThresholdSetting.hysteresis) }
+        }.toTypedArray()))
+        addView(row("히스테리시스 켜기/끄기 (돌아올 때 −${ZoneThresholdSetting.HYSTERESIS_GAP_DEGREES.toInt()}°)" to {
+            setThreshold(ZoneThresholdSetting.outsideDegrees, !ZoneThresholdSetting.hysteresis)
+        }))
         addView(DesignKit.text(c, "시험 후보(IDLE에서만 목표로 들어가요)", DesignTokens.Type.CAPTION, Palette.SUBTEXT, bold = true))
         for (pair in DevInterventionCandidates.CANDIDATES.chunked(2)) {
             addView(row(*pair.map { (label, cand) -> label to { chooseCandidate(label, cand.candidateId) } }.toTypedArray()))
@@ -218,6 +319,13 @@ class DevInterventionScreen(
             setPadding(0, p, 0, 0)
         })
         addView(logView)
+    }
+
+    /** [개발자 모드] 목표 밖 기준(15°가 기본이면 저장하지 않음)과 히스테리시스를 바꾼다. 다음 판단부터 적용된다. */
+    private fun setThreshold(outsideDegrees: Double?, hysteresis: Boolean) {
+        val out = outsideDegrees?.takeIf { it != ZoneConfig.DEFAULT_OUTSIDE_DEGREES }
+        ZoneWindowStore.saveThresholds(c, out, hysteresis)
+        note("판단 기준 변경: ${ZoneThresholdSetting.label()}")
     }
 
     private fun chooseCandidate(label: String, id: String) {
@@ -242,15 +350,20 @@ class DevInterventionScreen(
     private var loggedZone: String? = null
 
     private fun updateStatus() {
-        windowLabel.text = "판단 윈도우: ${(ZoneWindowSetting.overrideMs ?: ZoneConfig.DEFAULT_WINDOW_MS) / 1000}초 (2~10초, 기본 2초)"
+        recorderLabel.text = recorderText()
+        windowLabel.text = "판단 윈도우: ${(ZoneWindowSetting.overrideMs ?: ZoneConfig.DEFAULT_WINDOW_MS) / 1000}초 (2~10초, 기본 3초)"
+        thresholdLabel.text = "판단 기준: ${ZoneThresholdSetting.label()}" +
+            if (ZoneThresholdSetting.isOverridden) " (시험 설정)" else " (기본)"
         val e = host.driver.lastFrame?.effect
         val zoneKey = e?.takeIf { it.effectsOn }?.let { "${it.zone} ${it.status}" }
+        val j = host.driver.lastJudgement
         if (zoneKey != loggedZone) {
             loggedZone = zoneKey
-            Log.i("DevZone", "zone=${e?.zone} status=${e?.status} angle=${e?.angleDegrees?.let { f(it) }} samples=${e?.samples}")
+            Log.i("DevZone", "zone=${e?.zone} status=${e?.status} angle=${e?.angleDegrees?.let { f(it) }} samples=${e?.samples}" +
+                " rule=[${ZoneThresholdSetting.label()}] guide=${j?.method} side=${j?.result?.sideDegrees?.let { f(it) }}" +
+                " pitch=${j?.result?.pitchDiffDegrees?.let { f(it) }}")
         }
-        val j = host.driver.lastJudgement
-        sliderLabel.text = if (sensor.running) "최근 윈도우 이동평균 각도(센서): ${e?.angleDegrees?.let { f(it) } ?: "-"}° · 15° 초과 → 밖, 밖에서 10° 이하 → 안"
+        sliderLabel.text = if (sensor.running) "최근 윈도우 이동평균 각도(센서): ${e?.angleDegrees?.let { f(it) } ?: "-"}° · ${ZoneThresholdSetting.label()}"
         else "슬라이더 ${f(slider.progress / 10.0)}° (이동평균 ${e?.angleDegrees?.let { f(it) } ?: "-"}°) · 처음 윈도우 수집 후 1초마다 판단"
         status.text = buildString {
             appendLine("시험 시각: ${clock.wall().format(DT)}  화면: ${if (core.screenOn()) "켜짐" else "꺼짐"}")
@@ -260,10 +373,9 @@ class DevInterventionScreen(
             appendLine("가림 방식(시험 설정): ${maskStore.load().style.label}")
             val judge = host.driver.presenter.judge
             // 6단계: 이전 진단 화면에만 있던 판정 상세를 함께 보여 준다.
-            appendLine("목표 출처: ${judge.source ?: "없음"}${judge.candidateId?.let { " ($it)" } ?: ""} · 머리 방향: " +
-                if (judge.head != null) "고정됨" else "없음(중력 방식)")
-            appendLine(j?.let { "3D 안내 판정: ${it.method.label} · 좌우 ${f(it.result.rollDiffDegrees)}° · " +
-                "위아래 ${f(it.result.pitchDiffDegrees)}°" } ?: "3D 안내 판정: ${if (sensor.running) "센서값 없음·목표 없음·일시정지" else "슬라이더(각도만)"}")
+            appendLine("목표 출처: ${judge.source ?: "없음"}${judge.candidateId?.let { " ($it)" } ?: ""}")
+            appendLine(j?.let { "3D 안내 판정: ${it.method.label} · 좌우(옆 기울기) ${f(it.result.sideDegrees)}° · " +
+                "위아래 ${f(it.result.pitchDiffDegrees)}° · 전체 ${f(it.result.totalDegrees)}°" } ?: "3D 안내 판정: ${if (sensor.running) "센서값 없음·목표 없음·일시정지" else "슬라이더(각도만)"}")
             append("화면 꺼짐 누적: ${core.screenOffMinutes()?.let { "${f(it)}분 / 30분" } ?: "-"}")
         }
     }
@@ -295,8 +407,13 @@ class DevInterventionScreen(
 
     private fun f(v: Double) = String.format(Locale.US, "%.1f", v)
 
+    /** 직전 틱의 실제 시각(실시간 진행용). 화면이 다시 붙으면 처음부터 잰다. */
+    private var lastStepRealMs: Long? = null
+
     private companion object {
         const val TICK_MS = 200L
+        /** 화면이 오래 떨어졌다 붙어도 한 번에 앞당기는 최대 시간(회전 중 멈춤은 기존 동작대로). */
+        const val MAX_STEP_MS = 2_000L
         val DT: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d(E) HH:mm:ss", Locale.KOREAN)
     }
 }

@@ -15,7 +15,6 @@ import com.example.posturetosleep.ui.candidate.CandidateLoad
 import com.example.posturetosleep.ui.candidate.CandidateRepository
 import com.example.posturetosleep.ui.guide.GuideConfig
 import com.example.posturetosleep.ui.guide.GuideInput
-import com.example.posturetosleep.ui.guide.GuideOrientationTracker
 import com.example.posturetosleep.ui.guide.PostureGuideView
 import com.example.posturetosleep.ui.guide.render
 import com.example.posturetosleep.ui.intervention.BlurCornerWindows
@@ -51,7 +50,7 @@ import java.time.ZonedDateTime
  * - state()가 null이면 아무것도 하지 않는다: 화면 None, 명령·기록 없음.
  * - ACTIVE·sessionId는 source가 발행한 값만 쓴다. 버튼은 명령 하나만 보내고 상태를 직접 바꾸지 않는다.
  * - 목표는 main `AppState.selectedTarget`(개발자 시험만 후보 조회 결과).
- * - 11-30: 목표 자세 안/밖(15°·10초 윈도우)에 따라 흑백+3D 안내 ↔ 컬러+모서리 가림을 계속 오간다. 30초 유지 조건은 없다.
+ * - 11-30: 목표 자세 안/밖(기본 20°·3초 윈도우, main의 화면 내용 축 중력)에 따라 흑백+3D 안내 ↔ 컬러+모서리 가림을 계속 오간다. 30초 유지 조건은 없다.
  */
 class InterventionDriver(private val source: InterventionSource) {
     /** 기존 presenter를 그대로 쓴다. 명령은 연결된 source로만 보낸다. */
@@ -209,7 +208,12 @@ class InterventionHost(
     /** true를 돌려주는 동안(화면 회전 중) 떨어져도 휴대폰 전체 효과를 내리지 않는다(흑백 깜빡임 방지). */
     private val keepPhoneEffects: () -> Boolean = { false },
     /** 목표 안 상태의 가림. 실제 개입은 고정값([MaskSettings.REAL_INTERVENTION]), 개발자 시험은 시험 설정. */
-    mask: () -> MaskSettings = { MaskSettings.REAL_INTERVENTION }
+    mask: () -> MaskSettings = { MaskSettings.REAL_INTERVENTION },
+    /**
+     * [12-01 시험] 3D 안내 화면을 시계 방향으로 돌릴 90° 단위 횟수(0~3). 가상 자동 회전으로 판정할 때
+     * (가상 회전 − 실제 화면 회전)을 넘겨 안내가 사용자 눈 기준으로 바로 보이게 한다. 기본 0(실제 개입).
+     */
+    private val guideQuarterTurns: () -> Int = { 0 }
 ) {
     val driver: InterventionDriver = driver
     /** 붙어 있는 동안만 도는 틱(떨어진 뒤 다시 예약되지 않음, 누수 수정). */
@@ -234,7 +238,6 @@ class InterventionHost(
         onAcknowledgeEnd = { driver.acknowledgeEnd(it); tick() })
     /** 1단계 화면에는 화면 제목이 있으므로 안내 자체 제목은 끈다(최종 시각 보정). */
     private val guideConfig = GuideConfig(backdropAlpha = 0f, showTitle = false)
-    private val orientation = GuideOrientationTracker()
     private var guide: PostureGuideView? = null
     /**
      * 3D 자세 안내 팝업(목표 밖 상태). 개입 화면 카드의 안내가 보이지 않을 때(개입 화면을 내렸거나 다른 앱을
@@ -404,21 +407,23 @@ class InterventionHost(
         guideInput(guideConfig)?.let { g.render(it, SystemClock.elapsedRealtime()) }
     }
 
-    /** 판정과 같은 좌표의 3D 안내 입력. 판정이 없으면(슬라이더·센서 없음) 목표 자세만. 목표도 없으면 null. */
+    /**
+     * 판정과 같은 좌표의 3D 안내 입력. 판정이 없으면(슬라이더·센서 없음) 목표 자세만. 목표도 없으면 null.
+     * 12-01: 화면 내용 축 그대로 그린다(안내 화면 회전 없음). 각도 글자에는 지금 판정 기준을 함께 보여 준다.
+     */
     private fun guideInput(config: GuideConfig): GuideInput? {
         val j = driver.lastJudgement
-        val input = source.postureInput()
-        orientation.update(input?.rotationMatrix, driver.presenter.judge.head, input?.displayRotation ?: 0)
-        if (j != null) return GuideInput.from(j, config = config, orientation = orientation)
+        val limit = driver.presenter.controller.tracker.config.enterOutsideDegrees
+        val turn = Math.floorMod(guideQuarterTurns(), 4) * 90
+        if (j != null) return GuideInput.from(j, config = config, limitDegrees = limit).copy(viewRotationDeg = turn)
         val target = driver.presenter.judge.target ?: driver.presenter.controller.target ?: return null
-        return GuideInput(current = null, target = target, config = config)
+        return GuideInput(current = null, target = target, config = config, viewRotationDeg = turn)
     }
 
     private fun removeGuide() {
         val g = guide ?: return
         guide = null
         screen.guideBox.removeView(g) // 떼면 Filament 엔진·모델이 해제된다
-        orientation.reset()
     }
 
     private fun loadCandidates() {
