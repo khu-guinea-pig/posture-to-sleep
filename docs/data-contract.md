@@ -118,6 +118,7 @@ Android 로컬 저장에는 Room을, 기본 서버 적재 경로에는 Supabase 
 | `ExperimentApi` 호출 | HTTP 경계 |
 | --- | --- |
 | `registerParticipant` / `startMeasurement` | `POST /participants` / `POST /rpc/start_measurement` |
+| `updateSchedule` | `PATCH /participants?participant_id=eq.<id>` (`target_bedtime`, `wake_time`만) |
 | `insertSamples` / `insertEvents` | `POST /sensor_samples` / `POST /intervention_events` |
 | `findSamples` / `findEvents` | `GET /sensor_samples?sample_id=in.(…)` / `GET /intervention_events?event_id=in.(…)` |
 | `getExperiment` / `getCandidates` | `GET /participants` / `GET /posture_candidates` |
@@ -125,7 +126,7 @@ Android 로컬 저장에는 Room을, 기본 서버 적재 경로에는 Supabase 
 
 분석 워커는 HTTP API를 쓰지 않고 psycopg로 Postgres에 직접 연결한다. Raspberry Pi에는 IPv6 경로가 없으므로 IPv4를 지원하는 Supavisor session pooler로 접속하고, 접속 문자열은 Pi에만 둔다. 대상·샘플 조회는 SQL로, 워커 전용 `start_analysis`·`complete_analysis`·`fail_analysis`는 `SELECT public.<함수명>(…)`으로 호출한다. 이 RPC들은 Android의 `ExperimentApi`에 포함하지 않는다. 접속 방식: [Supabase Postgres 연결](https://supabase.com/docs/guides/database/connecting-to-postgres).
 
-1. 필수 시각·로컬 집 위치 설정 뒤 참여자를 등록한다. 중복 ID 오류(`409`/`23505`)에는 다른 ID를 입력하도록 안내한다. 성공 후 `start_measurement`를 호출하고 반환된 서버 시작 시각을 저장한다. 재호출해도 시각은 바뀌지 않는다.
+1. 필수 시각·로컬 집 위치 설정 뒤 참여자를 등록한다. 중복 ID 오류(`409`/`23505`)에는 다른 ID를 입력하도록 안내한다. 성공 후 `start_measurement`를 호출하고 반환된 서버 시작 시각을 저장한다. 재호출해도 시각은 바뀌지 않는다. 등록 뒤 설정에서 바꾼 시각은 동기화할 때마다 로컬 값으로 `updateSchedule`을 보내 서버에 반영한다([SyncEngine.kt](../app/src/main/java/com/example/posturetosleep/data/sync/SyncEngine.kt)). 분석 워커는 서버 시각으로 밤을 나누므로 앱의 저장 구간과 같아야 한다.
 2. 샘플은 `sensor_samples`에, 이벤트는 `intervention_events`에 insert한다. `SensorSampleUpload.gravity`의 세 값을 DB의 `gravity_x/y/z`에 펼쳐 보내고 서버가 부여하는 `received_at`은 보내지 않는다. 서버에서 확인된 UUID만 로컬 전송 완료로 표시한다.
 3. 적재 요청은 `Prefer: resolution=ignore-duplicates, return=representation`으로 보낸다. 서버에 이미 있는 UUID는 오류 없이 건너뛰고, 응답에는 새로 적재된 행만 돌아온다. 응답에 없는 UUID만 `findSamples`/`findEvents`로 한 번에 조회해 `received_at`을 제외한 전송 필드를 비교한다. 같으면 완료 처리하고 다르면 충돌로 기록해 원본을 보존한다. `occurred_at`은 서버가 UTC로 바꿔 돌려주므로 시각 값으로, `payload`는 JSON 객체로 비교한다. 4xx·5xx·네트워크 오류는 배치 전체가 적재되지 않은 것이므로 원래 UUID로 다시 보낸다. 요청·응답 예시는 7.3절에 있다.
 4. 단계 조회 성공 시 로컬 캐시를 갱신한다. 실패·오프라인에는 캐시가 `INTERVENING`일 때만 개입한다. 후보 선택은 `select_posture_candidate`가 참여자 소유를 검증하며, 성공 응답 뒤에만 앱 선택 상태를 바꾼다.

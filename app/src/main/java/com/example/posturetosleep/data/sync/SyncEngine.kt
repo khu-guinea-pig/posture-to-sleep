@@ -18,6 +18,7 @@ import com.example.posturetosleep.data.local.SyncStatus
 import com.example.posturetosleep.data.local.UtcTime
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -42,7 +43,8 @@ enum class SyncOutcome { DONE, NOT_CONFIGURED, FAILED }
  *
  * 한 번 실행하면 `PENDING` 샘플을 100개씩 올리고, 샘플이 모두 확인됐으면 `MEASUREMENT_UPLOAD_COMPLETED`를
  * 만들 조건인지 [MeasurementCompletion]으로 판정해 로컬에 만들고, 이어서 `PENDING` 이벤트를 같은 방식으로
- * 올린다. 완료 이벤트는 반드시 샘플 확인 뒤에만 만들어진다.
+ * 올린다. 완료 이벤트는 반드시 샘플 확인 뒤에만 만들어진다. 마지막으로 로컬 목표 취침·기상 시각을 서버
+ * `participants`에 덮어써, 등록 뒤 설정 화면에서 바꾼 시각이 분석 워커에도 반영되게 한다.
  *
  * 배치마다: 응답에 든 UUID는 `SYNCED`, 빠진 UUID는 조회해 `received_at`을 뺀 내용이 같으면 `SYNCED`, 다르면
  * `CONFLICT`(원본 보존, 재전송 안 함)로 둔다. 실패(4xx·5xx·네트워크)는 배치 전체가 적재되지 않은 것으로 보고
@@ -55,7 +57,7 @@ enum class SyncOutcome { DONE, NOT_CONFIGURED, FAILED }
 class SyncEngine(
     private val api: ExperimentApi,
     private val store: SyncStore,
-    /** 현재 로컬 설정(참여자 ID, 측정 시작 시각). 완료 이벤트 판정에 쓴다. */
+    /** 현재 로컬 설정(참여자 ID, 측정 시작 시각, 수면 일정). 완료 이벤트 판정과 일정 갱신에 쓴다. */
     private val settings: suspend () -> LocalSettings = { LocalSettings() },
     private val isConfigured: () -> Boolean = { true },
     private val now: () -> Instant = Instant::now,
@@ -70,7 +72,7 @@ class SyncEngine(
             uploadAll(samples)?.let { return@withLock it }
             createCompletionEventIfDue() // 샘플이 모두 확인된 뒤에만, 이벤트 업로드보다 먼저(같은 실행에 올라가게)
             uploadAll(events)?.let { return@withLock it }
-            SyncOutcome.DONE
+            pushSchedule()
         } catch (e: ApiNotConfiguredException) {
             SyncOutcome.NOT_CONFIGURED
         }
@@ -135,6 +137,24 @@ class SyncEngine(
             log("충돌 ${different.size}건: 로컬 원본 보존")
         }
         return allFound
+    }
+
+    // ---- 수면 일정 ----
+
+    /** 로컬 시각을 서버에 덮어쓴다. 참여자 ID나 시각이 없으면 보내지 않는다. 실패하면 다음 실행에서 다시 보낸다. */
+    private suspend fun pushSchedule(): SyncOutcome {
+        val current = settings()
+        val participantId = current.participantId ?: return SyncOutcome.DONE
+        val bedtime = current.targetBedtime ?: return SyncOutcome.DONE
+        val wake = current.wakeTime ?: return SyncOutcome.DONE
+        return try {
+            api.updateSchedule(participantId, HH_MM.format(bedtime), HH_MM.format(wake))
+            SyncOutcome.DONE
+        } catch (e: ExperimentApiException) {
+            if (e is ApiNotConfiguredException) throw e
+            log("수면 일정 갱신 실패: ${errorCode(e)}")
+            SyncOutcome.FAILED
+        }
     }
 
     // ---- UPLOAD_FAILED ----
@@ -255,6 +275,7 @@ class SyncEngine(
 
     companion object {
         const val BATCH_SIZE = 100
+        private val HH_MM = DateTimeFormatter.ofPattern("HH:mm")
         private const val NOT_CONFIRMED = "NOT_CONFIRMED"
         private val CODE_PATTERN = Regex("[A-Za-z0-9]{1,10}")
         private val runLock = Mutex()

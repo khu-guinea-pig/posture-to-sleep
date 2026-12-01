@@ -22,6 +22,9 @@ class FakeApi : ExperimentApi {
     val sampleBatches = mutableListOf<List<String>>()
     val eventBatches = mutableListOf<List<String>>()
     val sampleFinds = mutableListOf<List<String>>()
+    /** updateSchedule로 받은 (참여자 ID, 취침, 기상). */
+    val scheduleUpdates = mutableListOf<Triple<String, String, String>>()
+    var failSchedule: ExperimentApiException? = null
 
     /** 값이 있으면 다음 insert 호출이 이 예외로 실패한다(적재는 일어나지 않는다). */
     var failInsert: ExperimentApiException? = null
@@ -57,6 +60,10 @@ class FakeApi : ExperimentApi {
         eventIds.mapNotNull { serverEvents[it] }
 
     override suspend fun registerParticipant(participantId: String, targetBedtime: String, wakeTime: String) = error("unused")
+    override suspend fun updateSchedule(participantId: String, targetBedtime: String, wakeTime: String) {
+        failSchedule?.let { throw it }
+        scheduleUpdates += Triple(participantId, targetBedtime, wakeTime)
+    }
     override suspend fun startMeasurement(participantId: String): String = error("unused")
     override suspend fun getExperiment(participantId: String): ExperimentSnapshot = error("unused")
     override suspend fun getCandidates(participantId: String): List<PostureCandidate> = error("unused")

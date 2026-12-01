@@ -31,6 +31,7 @@ private class FakeRegistrationApi : ExperimentApi {
         return "2026-11-30T03:00:00.000Z"
     }
 
+    override suspend fun updateSchedule(participantId: String, targetBedtime: String, wakeTime: String) = error("unused")
     override suspend fun getExperiment(participantId: String): ExperimentSnapshot = error("unused")
     override suspend fun getCandidates(participantId: String): List<PostureCandidate> = error("unused")
     override suspend fun selectCandidate(participantId: String, candidateId: String): String = error("unused")
