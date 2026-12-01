@@ -21,7 +21,7 @@ import org.junit.Test
 
 class MeasurementCompletionTest {
     private val started = Instant.parse("2026-11-20T00:00:00Z")
-    private val ended = started.plus(Duration.ofDays(5))
+    private val ended = started.plus(Duration.ofDays(7))
 
     private fun input(
         start: Instant? = started,
@@ -66,7 +66,7 @@ class MeasurementCompletionTest {
         val payload = Json.parseToJsonElement(event.payloadJson).jsonObject
         assertEquals(setOf("measurement_started_at", "measurement_ended_at"), payload.keys)
         assertEquals("2026-11-20T00:00:00.000Z", payload.getValue("measurement_started_at").jsonPrimitive.content)
-        assertEquals("2026-11-25T00:00:00.000Z", payload.getValue("measurement_ended_at").jsonPrimitive.content)
+        assertEquals("2026-11-27T00:00:00.000Z", payload.getValue("measurement_ended_at").jsonPrimitive.content)
         assertEquals(SyncStatus.SYNCED, event.syncStatus)
         assertTrue(api.serverEvents.containsKey(event.eventId))
     }

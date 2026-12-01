@@ -56,7 +56,7 @@ object CandidateListModel {
         CandidateLoad.NotConnected -> CandidateScreenState.Message(
             "후보 연결 전", "분석이 끝나면 나에게 맞는 자세 후보를 여기에 보여 드려요.")
         is CandidateLoad.NotReady -> CandidateScreenState.Message(
-            notReadyTitle(load.phase), "5일 측정과 분석이 끝나면 자세 후보를 고를 수 있어요.")
+            notReadyTitle(load.phase), "7일 측정과 분석이 끝나면 자세 후보를 고를 수 있어요.")
         is CandidateLoad.Failed -> CandidateScreenState.Message(
             "후보를 불러오지 못했어요", "잠시 후 다시 시도해 주세요. (${load.message})", canRetry = true)
         is CandidateLoad.Loaded ->
@@ -96,7 +96,7 @@ object CandidateListModel {
 
     /**
      * 발생 빈도 백분율(4단계 결정 2).
-     * - 근거: 서버 `frequency`는 5일 측정 중 그 후보(군집)로 분류된 관측 횟수다. 화면의 %는
+     * - 근거: 서버 `frequency`는 7일 측정 중 그 후보(군집)로 분류된 관측 횟수다. 화면의 %는
      *   **그 후보의 frequency ÷ 이 참여자 후보 전체 frequency 합계 × 100**을 반올림한 값이다(표시용 계산, 서버 값은 그대로).
      * - 합계가 0 이하(값이 없거나 비정상)면 %를 만들지 않고 관측 횟수 또는 "관측 데이터 없음"을 보여 준다.
      */

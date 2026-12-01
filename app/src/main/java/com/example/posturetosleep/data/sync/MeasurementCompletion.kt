@@ -10,7 +10,7 @@ import java.time.Instant
  * 모두 만족해야 [Decision.CREATE]다.
  * 1. 측정 시작 시각을 안다.
  * 2. 지금이 측정 시작 + [MEASUREMENT_PERIOD] 이후다.
- * 3. 측정 기간(시작 ~ 시작 + 5일) 안에 기록된 `MEASURING` 샘플 중 전송 대기(`PENDING`)가 없다. 기간이 끝난 뒤에
+ * 3. 측정 기간(시작 ~ 시작 + 7일) 안에 기록된 `MEASURING` 샘플 중 전송 대기(`PENDING`)가 없다. 기간이 끝난 뒤에
  *    쌓인 샘플은 보지 않는다. 샘플이 0개여도 충족으로 본다(서버가 `NO_SAMPLES`로 처리하므로 참여자가
  *    `MEASURING`에 영영 갇히지 않게 하려는 선택).
  * 4. 같은 종류의 이벤트가 로컬에 아직 없다(전송 상태 무관, 정확히 한 번).
@@ -20,7 +20,7 @@ import java.time.Instant
  * 충돌 자체는 업로드할 때 로그로 남는다([SyncEngine]).
  */
 object MeasurementCompletion {
-    val MEASUREMENT_PERIOD: Duration = Duration.ofDays(5)
+    val MEASUREMENT_PERIOD: Duration = Duration.ofDays(7)
 
     enum class Decision { CREATE, NO_START_TIME, TOO_EARLY, PENDING_REMAINS, ALREADY_CREATED }
 
