@@ -20,7 +20,22 @@ class MaskSettingsStore(context: Context) {
             blurRadiusPx = prefs.getInt(K_BLUR, d.blurRadiusPx),
             blurSteps = prefs.getInt(K_STEPS, d.blurSteps),
             frostedAlpha = prefs.getFloat(K_FROST, d.frostedAlpha),
-            frostTone = enumOr(prefs.getString(K_TONE, null), d.frostTone)
+            frostTone = enumOr(prefs.getString(K_TONE, null), d.frostTone),
+            stripeWidthFraction = prefs.getFloat(K_STRIPE, d.stripeWidthFraction),
+            circleDiameterFraction = prefs.getFloat(K_CIRCLE, d.circleDiameterFraction),
+            movingAlpha = prefs.getFloat(K_MOVING_ALPHA, d.movingAlpha),
+            movementPeriodSeconds = prefs.getInt(K_PERIOD, d.movementPeriodSeconds),
+            movingFrosted = prefs.getBoolean(K_MOVING_FROST, d.movingFrosted),
+            rectangleWidthFraction = prefs.getFloat(K_RECT_WIDTH, d.rectangleWidthFraction),
+            stripeGradientFraction = prefs.getFloat(K_STRIPE_GRADIENT, d.stripeGradientFraction),
+            circleGradientFraction = prefs.getFloat(K_CIRCLE_GRADIENT, d.circleGradientFraction),
+            rectangleGradientFraction = prefs.getFloat(K_RECT_GRADIENT, d.rectangleGradientFraction),
+            rectangleAlpha = prefs.getFloat(K_RECT_ALPHA, d.rectangleAlpha),
+            rectanglePeriodSeconds = prefs.getInt(K_RECT_PERIOD, d.rectanglePeriodSeconds),
+            rectangleFrosted = prefs.getBoolean(K_RECT_FROST, d.rectangleFrosted),
+            stripeAlpha = prefs.getFloat(K_STRIPE_ALPHA, d.stripeAlpha), circleAlpha = prefs.getFloat(K_CIRCLE_ALPHA, d.circleAlpha),
+            stripePeriodSeconds = prefs.getInt(K_STRIPE_PERIOD, d.stripePeriodSeconds), circlePeriodSeconds = prefs.getInt(K_CIRCLE_PERIOD, d.circlePeriodSeconds),
+            stripeFrosted = prefs.getBoolean(K_STRIPE_FROST, d.stripeFrosted), circleFrosted = prefs.getBoolean(K_CIRCLE_FROST, d.circleFrosted)
         ).sanitized()
     }
 
@@ -35,6 +50,16 @@ class MaskSettingsStore(context: Context) {
             .putInt(K_STEPS, s.blurSteps)
             .putFloat(K_FROST, s.frostedAlpha)
             .putString(K_TONE, s.frostTone.name)
+            .putFloat(K_STRIPE, s.stripeWidthFraction).putFloat(K_CIRCLE, s.circleDiameterFraction)
+            .putFloat(K_MOVING_ALPHA, s.movingAlpha).putInt(K_PERIOD, s.movementPeriodSeconds)
+            .putBoolean(K_MOVING_FROST, s.movingFrosted)
+            .putFloat(K_RECT_WIDTH, s.rectangleWidthFraction)
+            .putFloat(K_STRIPE_GRADIENT, s.stripeGradientFraction).putFloat(K_CIRCLE_GRADIENT, s.circleGradientFraction)
+            .putFloat(K_RECT_GRADIENT, s.rectangleGradientFraction).putFloat(K_RECT_ALPHA, s.rectangleAlpha)
+            .putInt(K_RECT_PERIOD, s.rectanglePeriodSeconds).putBoolean(K_RECT_FROST, s.rectangleFrosted)
+            .putFloat(K_STRIPE_ALPHA, s.stripeAlpha).putFloat(K_CIRCLE_ALPHA, s.circleAlpha)
+            .putInt(K_STRIPE_PERIOD, s.stripePeriodSeconds).putInt(K_CIRCLE_PERIOD, s.circlePeriodSeconds)
+            .putBoolean(K_STRIPE_FROST, s.stripeFrosted).putBoolean(K_CIRCLE_FROST, s.circleFrosted)
             .apply()
     }
 
@@ -57,6 +82,24 @@ class MaskSettingsStore(context: Context) {
         const val K_STEPS = "blur_steps"
         const val K_FROST = "frost_alpha"
         const val K_TONE = "frost_tone"
+        const val K_STRIPE = "stripe_width"
+        const val K_CIRCLE = "circle_diameter"
+        const val K_MOVING_ALPHA = "moving_alpha"
+        const val K_PERIOD = "movement_period"
+        const val K_MOVING_FROST = "moving_frosted"
+        const val K_RECT_WIDTH = "rect_width"
+        const val K_STRIPE_GRADIENT = "stripe_gradient"
+        const val K_CIRCLE_GRADIENT = "circle_gradient"
+        const val K_RECT_GRADIENT = "rect_gradient"
+        const val K_RECT_ALPHA = "rect_alpha"
+        const val K_RECT_PERIOD = "rect_period"
+        const val K_RECT_FROST = "rect_frosted"
+        const val K_STRIPE_ALPHA = "stripe_alpha"
+        const val K_CIRCLE_ALPHA = "circle_alpha"
+        const val K_STRIPE_PERIOD = "stripe_period"
+        const val K_CIRCLE_PERIOD = "circle_period"
+        const val K_STRIPE_FROST = "stripe_frosted"
+        const val K_CIRCLE_FROST = "circle_frosted"
     }
 }
 

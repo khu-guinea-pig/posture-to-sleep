@@ -71,7 +71,7 @@ class DevMaskScreen(private val context: Context, private val onBack: () -> Unit
         val page = DesignKit.page(c).apply {
             addView(DesignKit.text(c, DevMenuModel.BANNER, DesignTokens.Type.CAPTION, Palette.WARNING, bold = true))
             addView(DesignKit.screenTitle(c, "화면 가림 비교 시험",
-                "목표 자세 안에서 쓰는 네 모서리 가림을 비교해요. 여기서 고른 방식과 값은 실제 개입에도 그대로 쓰여요."))
+                "목표 자세 안에서 가림을 비교해요. 여기서 고른 방식과 값은 실제 개입에도 그대로 쓰여요."))
 
             addView(DesignKit.sectionTitle(c, "미리보기 (앱 안)"))
             addView(FrameLayout(c).apply {
@@ -167,8 +167,41 @@ class DevMaskScreen(private val context: Context, private val onBack: () -> Unit
             sliders.addView(DesignKit.text(c, "가림 없음: 비교용으로 아무것도 가리지 않아요.", DesignTokens.Type.CAPTION, Palette.SUBTEXT))
             return
         }
-        slider("모서리 크기 (짧은 변 대비)", MaskSettings.MIN_SIZE, MaskSettings.MAX_SIZE, s.sizeFraction, { "${pct(it)}" }) {
-            update(settings.copy(sizeFraction = it))
+        when (s.style) {
+            MaskStyle.MOVING_STRIPE -> slider("세로줄 너비 (짧은 변 대비)", .01f, .5f, s.stripeWidthFraction, { pct(it) }) { update(settings.copy(stripeWidthFraction = it)) }
+            MaskStyle.MOVING_CIRCLE -> slider("원 지름 (짧은 변 대비)", .05f, .8f, s.circleDiameterFraction, { pct(it) }) { update(settings.copy(circleDiameterFraction = it)) }
+            MaskStyle.MOVING_RECTANGLE -> slider("직사각형 크기 (짧은 변 대비, 2:3)", .10f, .60f, s.rectangleWidthFraction, { pct(it) }) { update(settings.copy(rectangleWidthFraction = it)) }
+            else -> slider("모서리 크기 (짧은 변 대비)", MaskSettings.MIN_SIZE, MaskSettings.MAX_SIZE, s.sizeFraction, { "${pct(it)}" }) { update(settings.copy(sizeFraction = it)) }
+        }
+        if (s.style == MaskStyle.MOVING_STRIPE || s.style == MaskStyle.MOVING_CIRCLE || s.style == MaskStyle.MOVING_RECTANGLE) {
+            val isRect = s.style == MaskStyle.MOVING_RECTANGLE
+            val frosted = when (s.style) { MaskStyle.MOVING_STRIPE -> s.stripeFrosted; MaskStyle.MOVING_CIRCLE -> s.circleFrosted; else -> s.rectangleFrosted }
+            toneGroup.setOnCheckedChangeListener(null)
+            toneGroup.removeAllViews()
+            listOf("검정" to null, "유리 · 흰색" to FrostTone.WHITE, "유리 · 회색" to FrostTone.GRAY).forEach { (label, tone) ->
+                toneGroup.addView(RadioButton(c).apply {
+                    id = View.generateViewId(); text = label; tag = tone ?: "BLACK"
+                    isChecked = if (tone == null) !frosted else frosted && tone == settings.frostTone
+                })
+            }
+            toneGroup.setOnCheckedChangeListener { group, id ->
+                val selected = group.findViewById<RadioButton>(id)?.tag ?: return@setOnCheckedChangeListener
+                val rect = settings.style == MaskStyle.MOVING_RECTANGLE
+                val frost = selected != "BLACK"; val tone = selected as? FrostTone
+                update(when (settings.style) {
+                    MaskStyle.MOVING_STRIPE -> settings.copy(stripeFrosted = frost, frostTone = tone ?: settings.frostTone)
+                    MaskStyle.MOVING_CIRCLE -> settings.copy(circleFrosted = frost, frostTone = tone ?: settings.frostTone)
+                    else -> settings.copy(rectangleFrosted = frost, frostTone = tone ?: settings.frostTone)
+                })
+            }
+            sliders.addView(DesignKit.text(c, "재질", DesignTokens.Type.CAPTION, Palette.TEXT, bold = true))
+            sliders.addView(toneGroup)
+            val gradient = when (s.style) { MaskStyle.MOVING_STRIPE -> s.stripeGradientFraction; MaskStyle.MOVING_CIRCLE -> s.circleGradientFraction; else -> s.rectangleGradientFraction }
+            slider("그라데이션 범위", 0f, 1f, gradient, { pct(it) }) { update(when (settings.style) { MaskStyle.MOVING_STRIPE -> settings.copy(stripeGradientFraction = it); MaskStyle.MOVING_CIRCLE -> settings.copy(circleGradientFraction = it); else -> settings.copy(rectangleGradientFraction = it) }) }
+            val alpha = when (s.style) { MaskStyle.MOVING_STRIPE -> s.stripeAlpha; MaskStyle.MOVING_CIRCLE -> s.circleAlpha; else -> s.rectangleAlpha }
+            slider("가림 불투명도", .1f, 1f, alpha, { pct(it) + capNote(it) }) { update(when (settings.style) { MaskStyle.MOVING_STRIPE -> settings.copy(stripeAlpha = it); MaskStyle.MOVING_CIRCLE -> settings.copy(circleAlpha = it); else -> settings.copy(rectangleAlpha = it) }) }
+            val period = when (s.style) { MaskStyle.MOVING_STRIPE -> s.stripePeriodSeconds; MaskStyle.MOVING_CIRCLE -> s.circlePeriodSeconds; else -> s.rectanglePeriodSeconds }
+            slider("이동 주기 (초)", 2f, 30f, period.toFloat(), { "${it.toInt()}초" }) { update(when (settings.style) { MaskStyle.MOVING_STRIPE -> settings.copy(stripePeriodSeconds = it.toInt()); MaskStyle.MOVING_CIRCLE -> settings.copy(circlePeriodSeconds = it.toInt()); else -> settings.copy(rectanglePeriodSeconds = it.toInt()) }) }
         }
         slider("곡률 (1 직선 · 2 원호 · 4 모서리 쪽으로 좁음)", MaskSettings.MIN_SHAPE, MaskSettings.MAX_SHAPE, s.shapeExponent, { f1(it) }) {
             update(settings.copy(shapeExponent = it))
@@ -206,6 +239,7 @@ class DevMaskScreen(private val context: Context, private val onBack: () -> Unit
                     DesignTokens.Type.CAPTION, Palette.SUBTEXT))
             }
             MaskStyle.NONE -> Unit
+            MaskStyle.MOVING_STRIPE, MaskStyle.MOVING_CIRCLE, MaskStyle.MOVING_RECTANGLE -> Unit
         }
     }
 
@@ -264,6 +298,9 @@ class DevMaskScreen(private val context: Context, private val onBack: () -> Unit
         previewNote.text = when {
             gray -> "목표 밖: 흑백(실제로는 3D 자세 안내도 함께 떠요)."
             settings.style == MaskStyle.BLUR -> "블러는 앱 안 미리보기를 만들지 않아요. 아래 \"실제 다른 앱 위에서 시험\"으로 확인하세요."
+            settings.style == MaskStyle.MOVING_STRIPE -> "세로줄이 화면 좌우를 왕복해요. 실제 개입은 목표 자세 안에서 같은 설정을 사용해요."
+            settings.style == MaskStyle.MOVING_CIRCLE -> "원형 가림이 설정 주기마다 위치를 옮기고 멈춰 있어요. 실제 개입에도 같은 설정을 사용해요."
+            settings.style == MaskStyle.MOVING_RECTANGLE -> "2:3 직사각형 가림이 설정 주기마다 위치를 옮기고 멈춰 있어요. 실제 개입에도 같은 설정을 사용해요."
             settings.style == MaskStyle.NONE -> "목표 안: 가림 없음."
             else -> "목표 안: 컬러 + ${settings.style.label}. 앱 안 미리보기는 불투명도 상한 없이 그려요."
         }

@@ -39,7 +39,7 @@ class SystemOverlayWindow private constructor(private val app: Context) : Overla
     fun isAvailable(): Boolean = Settings.canDrawOverlays(app)
 
     override fun renderMask(mask: MaskSettings?, keepWindow: Boolean) {
-        val fill = mask?.sanitized()?.takeIf { (it.style == MaskStyle.BLACK || it.style == MaskStyle.FROSTED) && it.fillAlpha() > 0f }
+        val fill = mask?.sanitized()?.takeIf { it.style != MaskStyle.BLUR && it.style != MaskStyle.NONE && it.fillAlpha() > 0f }
         if (fill == null && !keepWindow) {
             remove()
             return
@@ -121,7 +121,7 @@ class PreferSystemOverlay(
     override fun renderMask(mask: MaskSettings?, keepWindow: Boolean) {
         if (system.isAvailable()) {
             system.renderMask(mask, keepWindow)
-            blur?.render(mask)
+            blur?.render(mask?.takeIf { it.style == MaskStyle.BLUR })
             inApp?.renderMask(null)
         } else {
             system.remove()

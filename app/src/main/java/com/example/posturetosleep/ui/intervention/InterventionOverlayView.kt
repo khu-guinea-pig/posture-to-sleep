@@ -25,7 +25,7 @@ class InterventionOverlayView(context: Context, val windowAlpha: Float) : FrameL
 
     /** 검정·유리 가림을 그린다. null·블러·없음이면 지운다. */
     override fun renderMask(mask: MaskSettings?, keepWindow: Boolean) {
-        this.mask.settings = mask?.takeIf { it.style == MaskStyle.BLACK || it.style == MaskStyle.FROSTED }
+        this.mask.settings = mask?.takeIf { it.style != MaskStyle.BLUR && it.style != MaskStyle.NONE }
     }
 
     companion object {
