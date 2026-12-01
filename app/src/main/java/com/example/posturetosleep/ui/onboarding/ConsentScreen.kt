@@ -11,7 +11,7 @@ import com.example.posturetosleep.ui.design.DesignTokens.Palette
 /**
  * 2. 연구 참여 안내·동의(레퍼런스 2번).
  * 내용은 문서 기준(requirements 참여자 흐름 1, 개인정보 경계, data-contract 1·3.2절):
- * 5일 측정(개입 없음) → 1주 개입, 수집하는 데이터, 집 위치는 기기에만, 언제든 일시정지·당일 취소.
+ * 7일 측정(개입 없음) → 1주 개입, 수집하는 데이터, 집 위치는 기기에만, 언제든 일시정지·당일 취소.
  * 동의해야 다음으로 간다([onAgree]).
  */
 class ConsentScreen(context: Context, private val onAgree: () -> Unit) {
@@ -27,7 +27,7 @@ class ConsentScreen(context: Context, private val onAgree: () -> Unit) {
             addView(DesignKit.screenTitle(c, SplashScreen.APP_NAME, "편안한 밤을 위한 수면 루틴"))
 
             addView(DesignKit.card(c).apply {
-                addView(featureRow(c, "5일간 측정",
+                addView(featureRow(c, "7일간 측정",
                     "평소 잠자리에서 스마트폰을 쓰는 자세와 주변 밝기를 기록해요. 이 기간에는 화면 개입이 없어요."))
                 addView(DesignKit.divider(c))
                 addView(featureRow(c, "개입",

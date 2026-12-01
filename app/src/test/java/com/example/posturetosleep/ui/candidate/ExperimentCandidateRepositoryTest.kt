@@ -70,6 +70,7 @@ private class FakeApi : ExperimentApi {
     }
 
     override suspend fun registerParticipant(participantId: String, targetBedtime: String, wakeTime: String) = error("unused")
+    override suspend fun updateSchedule(participantId: String, targetBedtime: String, wakeTime: String) = error("unused")
     override suspend fun startMeasurement(participantId: String): String = error("unused")
     override suspend fun insertSamples(samples: List<SensorSampleUpload>): Set<String> = error("unused")
     override suspend fun insertEvents(events: List<InterventionEventUpload>): Set<String> = error("unused")

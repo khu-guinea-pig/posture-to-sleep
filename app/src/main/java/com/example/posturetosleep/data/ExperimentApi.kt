@@ -53,6 +53,8 @@ data class PostureCandidate(
 /** C의 Supabase 계약. A는 적재·단계 조회, B는 등록·후보 조회·선택에 사용한다. */
 interface ExperimentApi {
     suspend fun registerParticipant(participantId: String, targetBedtime: String, wakeTime: String)
+    /** 등록 뒤 바뀐 목표 취침·기상 시각("HH:mm")을 서버에 덮어쓴다. 같은 값을 다시 보내도 결과는 같다. */
+    suspend fun updateSchedule(participantId: String, targetBedtime: String, wakeTime: String)
     suspend fun startMeasurement(participantId: String): String
     suspend fun getExperiment(participantId: String): ExperimentSnapshot
     suspend fun getCandidates(participantId: String): List<PostureCandidate>

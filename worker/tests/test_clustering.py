@@ -12,6 +12,8 @@ from posture_worker.clustering import (
     _assign_nights,
     _downsample,
     _end_postures,
+    _night_end,
+    _onset,
     cluster,
 )
 
@@ -44,25 +46,53 @@ def test_assign_nights():
 
 
 def test_end_postures():
-    t = np.datetime64("2026-11-21T00:00:00") + np.arange(0, 600, 10).astype("timedelta64[s]")  # 10분, 60점
+    t = utc("2026-11-21T00:00:00").astype("datetime64[s]") + np.arange(0, 600, 10).astype("timedelta64[s]")  # 10분
     n = np.full(len(t), np.datetime64("2026-11-20"), dtype="datetime64[D]")
 
     lab = np.zeros(len(t), int)
     lab[-30:] = 1  # 마지막 5분 = 군집 1
-    assert _end_postures(t, lab, n) == {date(2026, 11, 20): 1}
+    assert _end_postures(t, lab, n, B, W) == {date(2026, 11, 20): 1}
 
     lab = np.zeros(len(t), int)
     lab[-30:] = [1, 2] * 15  # 15 대 15, 군집 2가 마지막
-    assert _end_postures(t, lab, n) == {date(2026, 11, 20): 2}
+    assert _end_postures(t, lab, n, B, W) == {date(2026, 11, 20): 2}
 
     lab = np.zeros(len(t), int)
     lab[-30:] = -1  # 전부 노이즈
-    assert _end_postures(t, lab, n) == {}
+    assert _end_postures(t, lab, n, B, W) == {}
 
     lab = np.zeros(len(t), int)
     lab[-30:-5] = -1
     lab[-5:] = 3  # 노이즈가 많아도 노이즈 제외 최빈
-    assert _end_postures(t, lab, n) == {date(2026, 11, 20): 3}
+    assert _end_postures(t, lab, n, B, W) == {date(2026, 11, 20): 3}
+
+
+def test_night_end():
+    # 자정을 넘는 구간은 다음 날 기상, 넘지 않는 구간은 같은 날 기상
+    assert _night_end(np.datetime64("2026-11-20"), B, W) == utc("2026-11-21T07:00:00")
+    assert _night_end(np.datetime64("2026-11-21"), time(1, 0), time(9, 0)) == utc("2026-11-21T09:00:00")
+
+
+def test_onset_skips_morning_use():
+    def at(*kst):
+        return np.array([utc(s) for s in kst]).astype("datetime64[s]")
+
+    end = utc("2026-11-21T10:00:00")
+    # 03:15 이후 잠들었다가 08:39에 깨서 폰을 씀: 가장 긴 공백(03:15→08:39) 앞이 입면
+    assert _onset(at("2026-11-21T03:00:00", "2026-11-21T03:15:00", "2026-11-21T08:39:00", "2026-11-21T09:59:00"), end) \
+        == utc("2026-11-21T03:15:00")
+    # 아침 사용이 없으면 마지막 샘플이 입면(마지막 샘플 → 기상 시각이 가장 긴 공백)
+    assert _onset(at("2026-11-21T02:00:00", "2026-11-21T02:50:00"), end) == utc("2026-11-21T02:50:00")
+
+
+def test_end_postures_ignores_morning_use():
+    # 00:00~00:10 사용 뒤 잠듦(군집 1), 05:30~05:40 아침 사용(군집 2), 기상 07:00
+    night = utc("2026-11-21T00:00:00").astype("datetime64[s]") + np.arange(0, 600, 10).astype("timedelta64[s]")
+    morning = utc("2026-11-21T05:30:00").astype("datetime64[s]") + np.arange(0, 600, 10).astype("timedelta64[s]")
+    t = np.concatenate([night, morning])
+    lab = np.concatenate([np.ones(len(night), int), np.full(len(morning), 2)])
+    n = np.full(len(t), np.datetime64("2026-11-20"), dtype="datetime64[D]")
+    assert _end_postures(t, lab, n, B, W) == {date(2026, 11, 20): 1}
 
 
 def test_downsample():

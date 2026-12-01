@@ -34,7 +34,7 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 ### 3.1 참여자와 실험 시작
 
 - 필수 취침·기상 시각과 로컬 집 위치를 설정한 뒤 ID와 두 시각을 서버에 등록한다. 집 좌표는 전송하지 않는다.
-- 측정 시작 시각은 서버 시각으로 한 번 기록한다. 재호출·앱 재시작·설정 수정으로 바뀌지 않으며, 5일 측정 기간은 이 시각부터 계산한다.
+- 측정 시작 시각은 서버 시각으로 한 번 기록한다. 재호출·앱 재시작·설정 수정으로 바뀌지 않으며, 7일 측정 기간은 이 시각부터 계산한다.
 
 ### 3.2 센서 샘플
 
@@ -55,7 +55,7 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 
 ## 4. 분석 적재 경계
 
-- `MEASUREMENT_UPLOAD_COMPLETED`는 5일 측정 기간의 모든 선행 샘플 업로드가 확인된 뒤 전송한다. 충돌로 기록된 샘플은 서버에 같은 UUID의 행이 이미 있으므로 기다리지 않는다. 분석 워커는 이 사건이 확인된 참여자를 처리한다.
+- `MEASUREMENT_UPLOAD_COMPLETED`는 7일 측정 기간의 모든 선행 샘플 업로드가 확인된 뒤 전송한다. 충돌로 기록된 샘플은 서버에 같은 UUID의 행이 이미 있으므로 기다리지 않는다. 분석 워커는 이 사건이 확인된 참여자를 처리한다.
 - 워커는 분석 전에 `start_analysis`로 시도를 기록하고 `ANALYZING`으로 전환한다. 후보를 하나 이상 얻은 경우에만 `complete_analysis`로 후보 저장과 `INTERVENING` 전환을 한 트랜잭션에서 완료하고, 실패·후보 0개는 `fail_analysis`로 시도 마감과 `FAILED` 전환을 함께 처리한다. 성공 후 자동 재분석이나 후보 교체는 하지 않는다. 실패·재시도의 상태 전이는 [시스템 구조와 상태 전이](architecture.md#51-실험-단계-supabase-저장-analysisworker-변경)를 따른다.
 
 ## 5. 이벤트 카탈로그
@@ -77,7 +77,7 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 | SESSION\_ENDED | 화면 꺼짐 30분 지속 또는 당일 취소 | `end_reason`: `SCREEN_OFF_30_MIN` / `CANCELLED_TODAY` | 종료 시각은`occurred_at` |
 | POSTURE\_SELECTED | 참여자가 자세 후보 선택 | `candidate_id`: UUID | 서버에 선택 저장 성공 후 기록 |
 | SENSOR\_UNAVAILABLE | 중력 센서 미지원·읽기 실패·권한 철회 | `sensor_type`: `GRAVITY`; `reason`: `UNSUPPORTED` / `READ_ERROR` / `PERMISSION_REVOKED` | 자세 샘플은 만들지 않음. `READ_ERROR`는 센서 리스너 등록에 실패했거나 값이 10초 넘게 오지 않을 때이며, 같은 문제는 저장 조건이 열려 있는 동안 한 번만 기록한다. 중력 센서는 런타임 권한이 필요 없어서 `PERMISSION_REVOKED`는 현재 기록하지 않는다 |
-| MEASUREMENT\_UPLOAD\_COMPLETED | 5일 측정 샘플 업로드가 모두 성공한 시점 | `measurement_started_at`, `measurement_ended_at`: 시각 | 워커 분석 시작 조건 |
+| MEASUREMENT\_UPLOAD\_COMPLETED | 7일 측정 샘플 업로드가 모두 성공한 시점 | `measurement_started_at`, `measurement_ended_at`: 시각 | 워커 분석 시작 조건 |
 | SCREEN\_TURNED\_ON | 스마트폰 화면이 켜질 때. 저장 구간이 시작될 때 이미 켜져 있으면 그 시각에 한 번 | `{}` | 변경 시각은`occurred_at` |
 | SCREEN\_TURNED\_OFF | 스마트폰 화면이 꺼질 때. 저장 구간이 시작될 때 이미 꺼져 있으면 그 시각에 한 번 | `{}` | 변경 시각은`occurred_at` |
 | TIMING\_INTERRUPTED | 재부팅으로 지속 시간 판정 초기화 | `reason`: `DEVICE_REBOOT`; `interrupted_timer_type`: `POSTURE_HOLD` / `SCREEN_OFF` | 중단 시각은`occurred_at` |
@@ -118,6 +118,7 @@ Android 로컬 저장에는 Room을, 기본 서버 적재 경로에는 Supabase 
 | `ExperimentApi` 호출 | HTTP 경계 |
 | --- | --- |
 | `registerParticipant` / `startMeasurement` | `POST /participants` / `POST /rpc/start_measurement` |
+| `updateSchedule` | `PATCH /participants?participant_id=eq.<id>` (`target_bedtime`, `wake_time`만) |
 | `insertSamples` / `insertEvents` | `POST /sensor_samples` / `POST /intervention_events` |
 | `findSamples` / `findEvents` | `GET /sensor_samples?sample_id=in.(…)` / `GET /intervention_events?event_id=in.(…)` |
 | `getExperiment` / `getCandidates` | `GET /participants` / `GET /posture_candidates` |
@@ -125,7 +126,7 @@ Android 로컬 저장에는 Room을, 기본 서버 적재 경로에는 Supabase 
 
 분석 워커는 HTTP API를 쓰지 않고 psycopg로 Postgres에 직접 연결한다. Raspberry Pi에는 IPv6 경로가 없으므로 IPv4를 지원하는 Supavisor session pooler로 접속하고, 접속 문자열은 Pi에만 둔다. 대상·샘플 조회는 SQL로, 워커 전용 `start_analysis`·`complete_analysis`·`fail_analysis`는 `SELECT public.<함수명>(…)`으로 호출한다. 이 RPC들은 Android의 `ExperimentApi`에 포함하지 않는다. 접속 방식: [Supabase Postgres 연결](https://supabase.com/docs/guides/database/connecting-to-postgres).
 
-1. 필수 시각·로컬 집 위치 설정 뒤 참여자를 등록한다. 중복 ID 오류(`409`/`23505`)에는 다른 ID를 입력하도록 안내한다. 성공 후 `start_measurement`를 호출하고 반환된 서버 시작 시각을 저장한다. 재호출해도 시각은 바뀌지 않는다.
+1. 필수 시각·로컬 집 위치 설정 뒤 참여자를 등록한다. 중복 ID 오류(`409`/`23505`)에는 다른 ID를 입력하도록 안내한다. 성공 후 `start_measurement`를 호출하고 반환된 서버 시작 시각을 저장한다. 재호출해도 시각은 바뀌지 않는다. 등록 뒤 설정에서 바꾼 시각은 동기화할 때마다 로컬 값으로 `updateSchedule`을 보내 서버에 반영한다([SyncEngine.kt](../app/src/main/java/com/example/posturetosleep/data/sync/SyncEngine.kt)). 분석 워커는 서버 시각으로 밤을 나누므로 앱의 저장 구간과 같아야 한다.
 2. 샘플은 `sensor_samples`에, 이벤트는 `intervention_events`에 insert한다. `SensorSampleUpload.gravity`의 세 값을 DB의 `gravity_x/y/z`에 펼쳐 보내고 서버가 부여하는 `received_at`은 보내지 않는다. 서버에서 확인된 UUID만 로컬 전송 완료로 표시한다.
 3. 적재 요청은 `Prefer: resolution=ignore-duplicates, return=representation`으로 보낸다. 서버에 이미 있는 UUID는 오류 없이 건너뛰고, 응답에는 새로 적재된 행만 돌아온다. 응답에 없는 UUID만 `findSamples`/`findEvents`로 한 번에 조회해 `received_at`을 제외한 전송 필드를 비교한다. 같으면 완료 처리하고 다르면 충돌로 기록해 원본을 보존한다. `occurred_at`은 서버가 UTC로 바꿔 돌려주므로 시각 값으로, `payload`는 JSON 객체로 비교한다. 4xx·5xx·네트워크 오류는 배치 전체가 적재되지 않은 것이므로 원래 UUID로 다시 보낸다. 요청·응답 예시는 7.3절에 있다.
 4. 단계 조회 성공 시 로컬 캐시를 갱신한다. 실패·오프라인에는 캐시가 `INTERVENING`일 때만 개입한다. 후보 선택은 `select_posture_candidate`가 참여자 소유를 검증하며, 성공 응답 뒤에만 앱 선택 상태를 바꾼다.

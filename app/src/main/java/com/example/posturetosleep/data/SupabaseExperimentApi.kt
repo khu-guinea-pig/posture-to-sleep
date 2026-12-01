@@ -58,6 +58,23 @@ class SupabaseExperimentApi(
     }
 
     /**
+     * `PATCH /participants?participant_id=eq.<id>`. DB는 앱에 이 두 컬럼의 UPDATE만 허용한다.
+     * 없는 ID면 바뀌는 행 없이 성공한다.
+     */
+    override suspend fun updateSchedule(participantId: String, targetBedtime: String, wakeTime: String) {
+        val url = endpoint("participants").newBuilder()
+            .addQueryParameter("participant_id", "eq.$participantId")
+            .build()
+        val body = JsonObject(
+            linkedMapOf(
+                "target_bedtime" to JsonPrimitive(targetBedtime),
+                "wake_time" to JsonPrimitive(wakeTime)
+            )
+        ).toString().toRequestBody(JSON_MEDIA)
+        execute(Request.Builder().url(url).header("Prefer", "return=minimal").patch(body))
+    }
+
+    /**
      * `POST /rpc/start_measurement`. 서버가 처음 한 번 정한 측정 시작 시각을 [UtcTime] 형식으로 돌려준다.
      * 다시 불러도 같은 시각이다. 등록되지 않은 ID면 서버가 오류를 내며 [ApiException]이다.
      */

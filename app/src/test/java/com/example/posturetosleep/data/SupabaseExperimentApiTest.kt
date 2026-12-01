@@ -78,6 +78,22 @@ class SupabaseExperimentApiTest {
         "collection_phase": "MEASURING", "schema_version": 1, "bed_state": "IN_BED", "display_rotation": 1}"""
 
     @Test
+    fun `수면 일정 갱신은 참여자 행에 두 시각만 PATCH한다`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(204))
+        api.updateSchedule("p1", "02:00", "09:30")
+
+        val req = server.takeRequest()
+        assertEquals("PATCH", req.method)
+        assertEquals("/rest/v1/participants?participant_id=eq.p1", req.path)
+        assertEquals(KEY, req.getHeader("apikey"))
+        assertEquals("return=minimal", req.getHeader("Prefer"))
+        val body = Json.parseToJsonElement(req.body.readUtf8()).jsonObject
+        assertEquals(setOf("target_bedtime", "wake_time"), body.keys)
+        assertEquals("02:00", body.getValue("target_bedtime").jsonPrimitive.content)
+        assertEquals("09:30", body.getValue("wake_time").jsonPrimitive.content)
+    }
+
+    @Test
     fun `샘플 적재 요청은 계약대로 헤더와 본문을 만든다`() = runBlocking {
         server.enqueue(json("[$sampleRow]", 201))
         val result = api.insertSamples(listOf(sample(14, lux = 3.5, rotation = 1), sample(15, session = uuid(99))))

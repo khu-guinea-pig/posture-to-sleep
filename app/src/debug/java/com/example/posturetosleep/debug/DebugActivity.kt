@@ -71,7 +71,7 @@ import java.util.Locale
  *                      (참여자 ID·측정 단계도 설정. 알람이 시작한 서비스만 M분 뒤에 자동으로 멈춘다)
  *   --ez sync_now true 서버 동기화(SyncWorker)를 즉시 한 번 예약
  *   --el measurement_started_hours_ago N
- *                      measurementStartedAt을 N시간 전으로 저장(120이면 5일 경과 시험)
+ *                      measurementStartedAt을 N시간 전으로 저장(168이면 7일 경과 시험)
  *   --el confirm_recheck_seconds N
  *                      확인 알림 재확인 간격을 N초로 줄인다(0이면 기본 10분으로 되돌림)
  *   --es trigger_override on|off|auto
@@ -142,7 +142,7 @@ class DebugActivity : Activity() {
                 SyncScheduler.syncNow(this, ExistingWorkPolicy.REPLACE)
                 toast("동기화를 예약했습니다(네트워크 연결 시 실행)")
             },
-            "측정 시작 120시간 전" to { setMeasurementStartedHoursAgo(120) },
+            "측정 시작 168시간 전" to { setMeasurementStartedHoursAgo(168) },
             "확인 알림 시험" to { showConfirmationNotification() }
         ))
         root.addView(buttonRow(

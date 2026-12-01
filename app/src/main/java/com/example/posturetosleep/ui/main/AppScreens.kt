@@ -2,6 +2,7 @@ package com.example.posturetosleep.ui.main
 
 import android.content.Context
 import android.view.View
+import com.example.posturetosleep.data.sync.SyncScheduler
 import com.example.posturetosleep.ui.candidate.CandidateListScreen
 import com.example.posturetosleep.ui.candidate.CandidatePreviewScreen
 import com.example.posturetosleep.ui.candidate.CandidateRepository
@@ -67,7 +68,10 @@ class AppScreens(
         return when (route) {
             AppRoute.EditSleepSchedule -> {
                 val screen = BedtimeSettingsScreen(c, store, onboarding = false, onCancel = { routes.back() },
-                    initialDraft = drafts.bedtime) { routes.back() }
+                    initialDraft = drafts.bedtime) {
+                    SyncScheduler.syncNow(c) // 바뀐 시각을 서버 participants에도 반영한다
+                    routes.back()
+                }
                 ScreenHandle(screen.root, bedtimeDraft = { screen.currentDraft() })
             }
             AppRoute.SettingsPermissions -> ScreenHandle(PermissionsScreen(c, permissions, step = null, errorMessage = null,

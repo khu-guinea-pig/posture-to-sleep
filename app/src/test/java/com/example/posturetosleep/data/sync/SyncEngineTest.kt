@@ -10,6 +10,7 @@ import com.example.posturetosleep.data.local.SyncStatus
 import com.example.posturetosleep.data.sync.SyncEngine.Companion.toUpload
 import java.io.IOException
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -276,5 +277,31 @@ class SyncEngineTest {
         assertEquals(1, api.sampleBatches.size)
         assertEquals(1, api.eventBatches.size)
         assertEquals(SyncStatus.SYNCED, store.events.getValue("e1").syncStatus)
+    }
+
+    @Test
+    fun localScheduleIsPushedAfterUploads() = runTest {
+        settings = LocalSettings(participantId = "p1", targetBedtime = LocalTime.of(2, 0), wakeTime = LocalTime.of(9, 30))
+        store.add(sampleRow(1))
+        assertEquals(SyncOutcome.DONE, engine().run())
+        assertEquals(listOf(Triple("p1", "02:00", "09:30")), api.scheduleUpdates)
+    }
+
+    @Test
+    fun scheduleIsNotPushedWithoutParticipantOrTimes() = runTest {
+        settings = LocalSettings(participantId = "p1", targetBedtime = LocalTime.of(23, 0))
+        assertEquals(SyncOutcome.DONE, engine().run())
+        settings = LocalSettings(targetBedtime = LocalTime.of(23, 0), wakeTime = LocalTime.of(7, 0))
+        assertEquals(SyncOutcome.DONE, engine().run())
+        assertTrue(api.scheduleUpdates.isEmpty())
+    }
+
+    @Test
+    fun scheduleFailureAsksForRetryButKeepsUploadedRows() = runTest {
+        settings = LocalSettings(participantId = "p1", targetBedtime = LocalTime.of(23, 0), wakeTime = LocalTime.of(7, 0))
+        store.add(sampleRow(1))
+        api.failSchedule = NetworkException(isTimeout = false, cause = IOException("offline"))
+        assertEquals(SyncOutcome.FAILED, engine().run())
+        assertEquals(SyncStatus.SYNCED, store.samples.getValue("s0001").syncStatus)
     }
 }
