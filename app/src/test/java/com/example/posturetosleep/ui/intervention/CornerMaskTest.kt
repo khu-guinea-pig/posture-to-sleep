@@ -72,4 +72,21 @@ class CornerMaskTest {
         assertEquals(FrostTone.GRAY.rgb, s.copy(style = MaskStyle.FROSTED, frostTone = FrostTone.GRAY).fillRgb())
         assertEquals(MaskSettings(MaskStyle.BLACK, sizeFraction = 0.7f, shapeExponent = 2.7f, softness = 0.25f, blackAlpha = 0.6f).copy(blurRadiusPx = 60, blurSteps = 4, frostedAlpha = 0.45f), MaskSettings.REAL_INTERVENTION) // 11-30 사용자 값
     }
+
+    @Test fun movingMaskDefaultsAndGradientRangesAreClamped() {
+        val defaults = MaskSettings()
+        assertEquals(0.07f, defaults.stripeWidthFraction, 0f)
+        assertEquals(0.30f, defaults.circleDiameterFraction, 0f)
+        assertEquals(0.30f, defaults.rectangleWidthFraction, 0f)
+        assertEquals(0.60f, defaults.copy(rectangleWidthFraction = .8f).sanitized().rectangleWidthFraction, 0f)
+        assertEquals(0.10f, defaults.copy(rectangleWidthFraction = .02f).sanitized().rectangleWidthFraction, 0f)
+        assertEquals(0.08f, defaults.circleGradientFraction, 0f)
+        val clamped = defaults.copy(stripeGradientFraction = 2f, rectangleGradientFraction = -1f, rectanglePeriodSeconds = 100).sanitized()
+        assertEquals(1f, clamped.stripeGradientFraction, 0f)
+        assertEquals(0f, clamped.rectangleGradientFraction, 0f)
+        assertEquals(60, clamped.rectanglePeriodSeconds)
+        assertEquals("이동 세로줄", MaskStyle.MOVING_STRIPE.label)
+        assertEquals("이동 원형", MaskStyle.MOVING_CIRCLE.label)
+        assertEquals("이동 직사각형", MaskStyle.MOVING_RECTANGLE.label)
+    }
 }

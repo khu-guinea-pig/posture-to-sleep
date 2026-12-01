@@ -12,6 +12,9 @@ enum class MaskStyle(val label: String) {
     BLUR("블러 가림"),
     /** C안: 흰색·회색 반투명(블러 연산 없음). */
     FROSTED("불투명 유리 가림"),
+    MOVING_STRIPE("이동 세로줄"),
+    MOVING_CIRCLE("이동 원형"),
+    MOVING_RECTANGLE("이동 직사각형"),
     /** 비교 시험용: 가리지 않음. */
     NONE("가림 없음")
 }
@@ -46,7 +49,25 @@ data class MaskSettings(
     val blurSteps: Int = 4,
     /** 유리 가림 불투명도(최종). */
     val frostedAlpha: Float = 0.45f,
-    val frostTone: FrostTone = FrostTone.WHITE
+    val frostTone: FrostTone = FrostTone.WHITE,
+    val stripeWidthFraction: Float = 0.07f,
+    val circleDiameterFraction: Float = 0.30f,
+    val movingAlpha: Float = 0.65f,
+    val movementPeriodSeconds: Int = 10,
+    val movingFrosted: Boolean = false,
+    val rectangleWidthFraction: Float = 0.30f,
+    val stripeGradientFraction: Float = 0f,
+    val circleGradientFraction: Float = 0.08f,
+    val rectangleGradientFraction: Float = 0f,
+    val rectangleAlpha: Float = 0.65f,
+    val rectanglePeriodSeconds: Int = 10,
+    val rectangleFrosted: Boolean = false,
+    val stripeAlpha: Float = 0.65f,
+    val circleAlpha: Float = 0.65f,
+    val stripePeriodSeconds: Int = 10,
+    val circlePeriodSeconds: Int = 10,
+    val stripeFrosted: Boolean = false,
+    val circleFrosted: Boolean = false
 ) {
     /** 범위를 벗어난 값을 바로잡은 사본. */
     fun sanitized(): MaskSettings = copy(
@@ -56,13 +77,28 @@ data class MaskSettings(
         blackAlpha = blackAlpha.coerceIn(0f, 1f),
         blurRadiusPx = blurRadiusPx.coerceIn(1, MAX_BLUR_RADIUS),
         blurSteps = blurSteps.coerceIn(1, MAX_BLUR_STEPS),
-        frostedAlpha = frostedAlpha.coerceIn(0f, 1f)
+        frostedAlpha = frostedAlpha.coerceIn(0f, 1f),
+        stripeWidthFraction = stripeWidthFraction.coerceIn(0.01f, 0.5f),
+        circleDiameterFraction = circleDiameterFraction.coerceIn(0.05f, 0.8f),
+        movingAlpha = movingAlpha.coerceIn(0f, 1f),
+        movementPeriodSeconds = movementPeriodSeconds.coerceIn(2, 60),
+        rectangleWidthFraction = rectangleWidthFraction.coerceIn(0.10f, 0.60f),
+        stripeGradientFraction = stripeGradientFraction.coerceIn(0f, 1f),
+        circleGradientFraction = circleGradientFraction.coerceIn(0f, 1f),
+        rectangleGradientFraction = rectangleGradientFraction.coerceIn(0f, 1f),
+        rectangleAlpha = rectangleAlpha.coerceIn(0f, 1f),
+        rectanglePeriodSeconds = rectanglePeriodSeconds.coerceIn(2, 60),
+        stripeAlpha = stripeAlpha.coerceIn(0f, 1f), circleAlpha = circleAlpha.coerceIn(0f, 1f),
+        stripePeriodSeconds = stripePeriodSeconds.coerceIn(2, 60), circlePeriodSeconds = circlePeriodSeconds.coerceIn(2, 60)
     )
 
     /** 검정·유리의 최종 불투명도. 블러·없음은 0. */
     fun fillAlpha(): Float = when (style) {
         MaskStyle.BLACK -> blackAlpha
         MaskStyle.FROSTED -> frostedAlpha
+        MaskStyle.MOVING_STRIPE -> stripeAlpha
+        MaskStyle.MOVING_CIRCLE -> circleAlpha
+        MaskStyle.MOVING_RECTANGLE -> rectangleAlpha
         else -> 0f
     }
 
