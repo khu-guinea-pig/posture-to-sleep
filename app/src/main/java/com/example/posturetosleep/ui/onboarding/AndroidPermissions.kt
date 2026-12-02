@@ -221,7 +221,7 @@ class AndroidPermissions(
                 extra = arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION)
             )
             PermissionRules.LocationStep.BACKGROUND -> {
-                toast("'항상 허용'을 선택해주세요")
+                toast("권한 > 위치 > '항상 허용'을 선택해주세요")
                 requestRuntime(Manifest.permission.ACCESS_BACKGROUND_LOCATION, REQ_BACKGROUND_LOCATION)
             }
             PermissionRules.LocationStep.DONE -> false
