@@ -28,15 +28,30 @@ object NotConnectedRegistrar : ParticipantRegistrar {
         onResult(RegistrationStatus.NotConnected)
 }
 
-/** 권한 화면에 보여 줄 항목(문서·역할 기준. "사용량 접근"은 문서에 없어 넣지 않는다). */
-enum class PermissionItem(val title: String, val description: String) {
-    LOCATION("위치 권한 (항상 허용)", "앱이 꺼져 있어도 집에 들어오고 나가는 것을 알 수 있게 해요. 위치는 서버로 보내지 않아요."),
+/**
+ * 권한 화면에 보여 줄 항목(문서·역할 기준. "사용량 접근"은 문서에 없어 넣지 않는다).
+ * [settingsSteps]: 시스템 설정 화면에서 참여자가 누를 순서. 항목 아래와 설정 열기 전 안내 창에 보여 준다.
+ */
+enum class PermissionItem(val title: String, val description: String, val settingsSteps: List<String> = emptyList()) {
+    LOCATION(
+        "위치 권한 (항상 허용)", "앱이 꺼져 있어도 집에 들어오고 나가는 것을 알 수 있게 해요. 위치는 서버로 보내지 않아요.",
+        listOf("권한", "위치", "'항상 허용' 선택", "'정확한 위치 사용' 켜기")
+    ),
     HOME_LOCATION("집 위치", "어디가 집인지 정해요(반경 100m). 집 안에 있을 때만 개입하며, 위치는 기기에만 저장해요."),
-    NOTIFICATIONS("알림", "취침 시간에 개입을 시작할지 알림으로 물어봐요."),
-    OVERLAY("다른 앱 위에 표시", "자세 안내와 화면 가림을 다른 앱 위에 보여 줘요."),
+    NOTIFICATIONS(
+        "알림", "취침 시간에 개입을 시작할지 알림으로 물어봐요.",
+        listOf("알림", "'알림 허용' 켜기", "'개입 확인' 켜기")
+    ),
+    OVERLAY(
+        "다른 앱 위에 표시", "자세 안내와 화면 가림을 다른 앱 위에 보여 줘요.",
+        listOf("목록에서 'Posture to Sleep' 선택", "'다른 앱 위에 표시' 허용")
+    ),
     GRAYSCALE("흑백 설정", "자세에서 벗어나면 화면을 흑백으로 바꿔요."),
     MOTION("동작 센서", "중력 센서로 자세를 측정해요."),
-    BATTERY("배터리 제한 없음", "배터리 > 제한 없음 체크해주세요")
+    BATTERY(
+        "배터리 제한 없음", "밤새 측정이 멈추지 않도록 배터리 사용을 제한하지 않아요.",
+        listOf("배터리", "'제한 없음' 체크")
+    )
 }
 
 enum class PermissionState(val label: String) {

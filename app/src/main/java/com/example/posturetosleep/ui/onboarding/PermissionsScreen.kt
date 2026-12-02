@@ -86,7 +86,10 @@ class PermissionsScreen(
                 })
             }
         }
-        return DesignKit.listRow(c, item.title, item.description, leading = LineIconView(c, iconOf(item)), trailing = trailing)
+        // 설정 화면에서 누를 순서를 항목 아래에 남겨 둔다(안내 창을 닫은 뒤에도 다시 볼 수 있게).
+        val subtitle = if (item.settingsSteps.isEmpty() || state == PermissionState.GRANTED) item.description
+            else item.description + "\n설정: " + item.settingsSteps.joinToString(" > ")
+        return DesignKit.listRow(c, item.title, subtitle, leading = LineIconView(c, iconOf(item)), trailing = trailing)
     }
 
     private fun iconOf(item: PermissionItem) = when (item) {
