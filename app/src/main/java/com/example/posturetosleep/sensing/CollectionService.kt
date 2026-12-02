@@ -3,6 +3,7 @@ package com.example.posturetosleep.sensing
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -42,6 +43,7 @@ import com.example.posturetosleep.recording.SensorProblemDetector
 import com.example.posturetosleep.recording.TickInput
 import com.example.posturetosleep.trigger.TriggerEvaluator
 import com.example.posturetosleep.trigger.TriggerInput
+import com.example.posturetosleep.ui.session.InterventionRuntime
 import java.time.LocalTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -105,6 +107,8 @@ class CollectionService : Service() {
         sensorHub.start()
         acquireWakeLock()
         startGeofenceSync()
+        // [B 연결 12-02] 수집 중에는 앱 화면이 닫혀도 B의 개입(자세 판단·흑백·가림·3D 안내)을 이어 간다.
+        InterventionRuntime.onCollectionService(this, running = true)
 
         // 저장 조건에 쓰는 값들: 참여자 설정(DataStore)과 서버 실험 단계의 로컬 캐시(Room)
         val db = AppDatabase.getInstance(this)
@@ -303,6 +307,8 @@ class CollectionService : Service() {
     }
 
     override fun onDestroy() {
+        // [B 연결 12-02] 앱 화면도 없으면 B의 개입 실행기가 효과를 내리고 멈춘다.
+        InterventionRuntime.onCollectionService(this, running = false)
         locationModeReceiver?.let { unregisterReceiver(it) }
         locationModeReceiver = null
         scope.cancel()
@@ -342,13 +348,22 @@ class CollectionService : Service() {
         )
     }
 
-    private fun buildNotification(): Notification =
-        Notification.Builder(this, CHANNEL_ID)
+    private fun buildNotification(): Notification {
+        // [B 12-02] 알림을 누르면 앱 화면(MainActivity)을 연다. 개입 중 일시정지·오늘 취소는 앱 안에서 한다.
+        // 확인 알림과 같이 B 클래스를 import하지 않고 이름으로 연다(debug 빌드의 런처가 둘이라 명시).
+        val open = Intent().setClassName(this, MAIN_ACTIVITY)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val tap = PendingIntent.getActivity(
+            this, OPEN_APP_REQUEST, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setContentTitle("자세 센서 수집 중")
             .setContentText("취침 전 자세 실험을 위해 센서를 읽고 있습니다")
+            .setContentIntent(tap)
             .setOngoing(true)
             .build()
+    }
 
     private fun AppState.toSessionInfo() = SessionInfo(session, sessionId)
 
@@ -356,6 +371,10 @@ class CollectionService : Service() {
         const val TAG = "PTS"
         private const val CHANNEL_ID = "collection"
         private const val NOTIFICATION_ID = 1
+        /** 알림을 누르면 열 앱 화면(B). */
+        private const val MAIN_ACTIVITY = "com.example.posturetosleep.ui.MainActivity"
+        /** 확인 알림(0)과 겹치지 않는 PendingIntent 요청 번호. */
+        private const val OPEN_APP_REQUEST = 1
         private const val TICK_MS = 1_000L
         private const val SLOW_TICK_MS = 2_000L
         private const val LOG_EVERY_TICKS = 10L
