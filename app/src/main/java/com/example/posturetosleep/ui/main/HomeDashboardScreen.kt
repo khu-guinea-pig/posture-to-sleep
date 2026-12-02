@@ -13,6 +13,8 @@ import com.example.posturetosleep.ui.design.DesignTokens.Palette
 import com.example.posturetosleep.ui.design.LineIconDrawable
 import com.example.posturetosleep.ui.home.ParticipantInfoSource
 import com.example.posturetosleep.ui.home.phaseLabel
+import com.example.posturetosleep.ui.onboarding.ExperimentSchedule
+import com.example.posturetosleep.ui.onboarding.ExperimentScheduleCard
 import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
 import com.example.posturetosleep.ui.settings.SleepWindows
 import java.time.ZonedDateTime
@@ -30,6 +32,8 @@ class HomeDashboardScreen(
     private val onEditBedtime: () -> Unit,
     private val onOpenSettings: () -> Unit,
     private val onOpenCandidates: () -> Unit,
+    /** 실험 일정 카드의 기준. main `LocalSettings.measurementStartedAt`(없으면 오늘 기준). */
+    private val measurementStartedAt: () -> String? = { null },
     private val clock: () -> ZonedDateTime = { ZonedDateTime.now(SleepWindows.ZONE) }
 ) {
     private val content = DesignKit.page(context)
@@ -78,6 +82,14 @@ class HomeDashboardScreen(
             addView(DesignKit.text(c, phaseLabel(phase), DesignTokens.Type.LABEL,
                 if (phase != null) Palette.TEXT else Palette.FAINT).apply { setPadding(0, DesignTokens.dp(c, 6f), 0, 0) })
             addView(DesignKit.text(c, "진행 일수 준비 중", DesignTokens.Type.CAPTION, Palette.FAINT))
+        }, DesignKit.cardParams(c))
+
+        // 실험 일정(실험 안내 3쪽과 같은 카드). 측정 시작일이 없으면 오늘 기준.
+        val today = clock().toLocalDate()
+        val schedule = ExperimentSchedule.from(measurementStartedAt(), clock().zone, today)
+        content.addView(ExperimentScheduleCard.create(c, schedule, today, title = "실험 일정").apply {
+            if (!schedule.fromStartDate) addView(DesignKit.text(c, "측정 시작 전이라 오늘 기준으로 보여 드려요.",
+                DesignTokens.Type.CAPTION, Palette.FAINT).apply { setPadding(0, DesignTokens.dp(c, 10f), 0, 0) })
         }, DesignKit.cardParams(c))
 
         // 목표 자세(main selectedTarget) · 목표 시간 내 취침(집계 기준 미정)

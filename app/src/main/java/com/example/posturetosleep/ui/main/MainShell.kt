@@ -29,12 +29,14 @@ class MainShell(
     info: ParticipantInfoSource,
     target: TargetPostureSource,
     private val navigator: AppNavigator,
-    routes: RouteNavigator
+    routes: RouteNavigator,
+    measurementStartedAt: () -> String? = { null }
 ) {
     private val home = HomeDashboardScreen(context, store, info, target,
         onEditBedtime = { routes.go(AppRoute.EditSleepSchedule) },
         onOpenSettings = { navigator.selectTab(AppTab.SETTINGS) },
-        onOpenCandidates = { routes.go(AppRoute.CandidateList) })
+        onOpenCandidates = { routes.go(AppRoute.CandidateList) },
+        measurementStartedAt = measurementStartedAt)
     private val records = RecordsScreen(context) { navigator.selectTab(AppTab.SETTINGS) }
     private val settings = SettingsScreen(context, store, info, routes)
     private val container = FrameLayout(context)

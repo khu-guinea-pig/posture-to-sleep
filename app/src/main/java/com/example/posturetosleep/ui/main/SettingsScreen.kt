@@ -21,6 +21,7 @@ import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
  * - 참여자 정보: ID와 등록 상태(예: "P001 · 서버 등록 연결 전"), 실험 단계(연결 전이면 "상태 확인 전")
  * - 수면 일정: 요약 + 수정(2단계 화면)
  * - 권한 상태: 2단계 권한 화면을 "확인" 버튼으로 다시 씀
+ * - 실험 안내: 온보딩의 실험 안내 4쪽을 다시 봄(마지막 쪽 "확인"으로 설정에 돌아옴)
  * - 앱 정보
  * - 개발자 모드: **디버그 빌드에서만, 맨 아래 한 줄만**(11-29·6단계 결정). 개발자 메뉴([AppRoute.DevMode])에서 새 시험과 이전 시험을 연다.
  */
@@ -61,6 +62,12 @@ class SettingsScreen(
                 leading = LineIconDrawable.view(c, LineIconDrawable.Icon.SHIELD)) {
                 navigator.go(AppRoute.SettingsPermissions) // 권한 화면("확인")은 AppScreens가 만든다
             })
+        }, DesignKit.cardParams(c))
+
+        content.addView(DesignKit.sectionTitle(c, "실험"))
+        content.addView(DesignKit.card(c).apply {
+            addView(DesignKit.listRow(c, "실험 안내", "목적·과정·일정·수집 데이터",
+                leading = LineIconDrawable.view(c, LineIconDrawable.Icon.INFO)) { navigator.go(AppRoute.SettingsGuide(1)) })
         }, DesignKit.cardParams(c))
 
         content.addView(DesignKit.sectionTitle(c, "앱 정보"))

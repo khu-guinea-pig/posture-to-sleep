@@ -114,7 +114,7 @@ object StateCodec {
 
     /** 메인(탭 이후) 화면으로 되살릴 수 있는 경로. 온보딩·스플래시·개입 상태 경로는 메인 기록에 두지 않는다. */
     private fun isMainRoute(r: AppRoute): Boolean = r.onboardingStep == null &&
-        r != AppRoute.Splash && r != AppRoute.InterventionGuiding && r != AppRoute.InterventionObscuring
+        r != AppRoute.Splash && r !is AppRoute.OnboardingGuide && r != AppRoute.InterventionGuiding && r != AppRoute.InterventionObscuring
 
     /**
      * 저장된 메인 기록 → 되살릴 기록.
@@ -129,9 +129,9 @@ object StateCodec {
         return listOf(root) + rest
     }
 
-    /** 저장된 온보딩 기록 → 되살릴 기록. 스플래시와 온보딩 단계 경로만 남긴다. 남는 것이 없으면 [스플래시]. */
+    /** 저장된 온보딩 기록 → 되살릴 기록. 스플래시·실험 안내와 온보딩 단계 경로만 남긴다. 남는 것이 없으면 [스플래시]. */
     fun sanitizeOnboarding(keys: List<String>): List<AppRoute> {
-        val routes = keys.mapNotNull { AppRoute.fromKey(it) }.filter { it == AppRoute.Splash || it.onboardingStep != null }
+        val routes = keys.mapNotNull { AppRoute.fromKey(it) }.filter { it == AppRoute.Splash || it is AppRoute.OnboardingGuide || it.onboardingStep != null }
         return routes.ifEmpty { listOf(AppRoute.Splash) }
     }
 }
