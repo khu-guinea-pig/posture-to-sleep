@@ -14,7 +14,7 @@ ANALYSIS_VERSION = "0.4.0"
 """analysis_attempts·posture_candidates에 기록할 분석 버전. 알고리즘이나 파라미터를 바꾸면 올린다.
 0.2.0: 샘플 중력이 화면 내용 축(display_rotation 기준)으로 저장되기 시작한 뒤의 분석. 알고리즘은 0.1.0과 같다.
 0.3.0: 입면 시점을 밤의 마지막 샘플 대신 가장 긴 무사용 구간 직전 샘플로 잡는다(기상 전 아침 사용 제외).
-0.4.0: 밤을 현재 일정 하나가 아니라 샘플 시각에 유효했던 일정(SCHEDULE_CHANGED 이력)으로 나눈다."""
+0.4.0: 밤을 현재 일정 하나가 아니라 샘플 시각에 유효했던 일정(participant_schedule_history)으로 나눈다."""
 
 DOWNSAMPLE_SEC = 10
 PRE_BEDTIME_SEC = 30 * 60

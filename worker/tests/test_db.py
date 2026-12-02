@@ -12,7 +12,6 @@ from uuid import uuid4
 import numpy as np
 import psycopg
 import pytest
-from psycopg.types.json import Jsonb
 
 from posture_worker import db
 from posture_worker.clustering import Candidate, Schedule
@@ -91,22 +90,29 @@ def test_load_samples_streams_more_than_one_batch(conn, monkeypatch):
     assert list(g[:, 0]) == list(range(7))
 
 
-def add_schedule_changed(c, pid, at, bed, wake):
-    c.execute("insert into public.intervention_events (event_id, participant_id, event_type, occurred_at, payload) "
-              "values (%s, %s, 'SCHEDULE_CHANGED', %s, %s)",
-              (uuid4(), pid, at, Jsonb({"target_bedtime": bed, "wake_time": wake})))
+def schedule_rows(c, pid):
+    return c.execute("select target_bedtime, wake_time from public.participant_schedule_history "
+                     "where participant_id = %s order by effective_from", (pid,)).fetchall()
 
 
-def test_load_schedules_falls_back_to_participant(conn):
+def test_schedule_history_trigger(conn):
+    add_participant(conn, "p")  # 등록도 첫 이력으로 남는다
+    upd = "update public.participants set target_bedtime = %s, wake_time = %s where participant_id = 'p'"
+    conn.execute(upd, ("23:00", "07:00"))  # 앱이 동기화마다 보내는 같은 값: 남기지 않는다
+    conn.execute("grant usage on schema public to anon; grant select on public.participants to anon")  # Supabase 기본 권한
+    conn.execute("set role anon")  # 앱 역할은 이력 테이블 권한이 없어도 트리거로 기록된다
+    conn.execute(upd, ("01:00", "09:00"))
+    conn.execute("reset role")
+    conn.execute("update public.participants set experiment_phase = 'ANALYZING' where participant_id = 'p'")
+    assert schedule_rows(conn, "p") == [(time(23), time(7)), (time(1), time(9))]
+
+
+def test_load_schedules(conn):
     add_participant(conn, "p")
-    assert db.load_schedules(conn, "p") == [Schedule(np.datetime64(0, "s"), time(23), time(7))]
-
-
-def test_load_schedules_from_events(conn):
-    add_participant(conn, "p")
-    add_schedule_changed(conn, "p", "2026-11-22T03:00:00Z", "01:00", "09:00")
-    add_schedule_changed(conn, "p", "2026-11-20T03:00:00Z", "23:30", "07:00")  # 순서와 상관없이 시간순
-    assert db.load_schedules(conn, "p") == [
+    conn.execute("insert into public.participant_schedule_history (participant_id, effective_from, target_bedtime, "
+                 "wake_time) values ('p', '2026-11-22T03:00:00Z', '01:00', '09:00'), "
+                 "('p', '2026-11-20T03:00:00Z', '23:30', '07:00')")  # 넣은 순서와 상관없이 시간순
+    assert db.load_schedules(conn, "p")[:2] == [  # 마지막 행은 등록 때 트리거가 남긴 것
         Schedule(np.datetime64("2026-11-20T03:00:00"), time(23, 30), time(7)),
         Schedule(np.datetime64("2026-11-22T03:00:00"), time(1), time(9)),
     ]

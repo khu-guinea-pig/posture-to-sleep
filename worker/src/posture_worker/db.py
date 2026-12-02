@@ -4,7 +4,6 @@ PostgREST를 거치지 않고 psycopg로 직접 연결한다(docs/data-contract.
 RPC 시그니처의 기준은 supabase/migrations/20261128072336_analysis_lifecycle_rpcs.sql이다.
 """
 
-from datetime import time
 from uuid import UUID
 
 import numpy as np
@@ -104,30 +103,18 @@ def load_samples(conn: psycopg.Connection, participant_id: str) -> tuple[np.ndar
 def load_schedules(conn: psycopg.Connection, participant_id: str) -> list[Schedule]:
     """수면 일정 이력을 effective_from 오름차순으로 읽는다. 군집화의 밤 단위 구분에 쓴다.
 
-    앱이 일정을 바꿀 때마다 남기는 SCHEDULE_CHANGED 이벤트가 기준이다. 이벤트가 없으면(이 이벤트를
-    보내기 전 앱) participants의 현재 일정 하나를 모든 샘플에 쓴다.
+    participant_schedule_history는 participants의 등록·일정 변경 트리거가 채우므로 참여자마다 한 행 이상 있다.
     """
     rows = conn.execute(
         """
-        select extract(epoch from occurred_at)::bigint,
-               payload ->> 'target_bedtime', payload ->> 'wake_time'
-          from public.intervention_events
+        select extract(epoch from effective_from)::bigint, target_bedtime, wake_time
+          from public.participant_schedule_history
          where participant_id = %s
-           and event_type = 'SCHEDULE_CHANGED'
-         order by occurred_at
+         order by effective_from
         """,
         (participant_id,),
     ).fetchall()
-    if rows:
-        return [
-            Schedule(np.datetime64(epoch, "s"), time.fromisoformat(bed), time.fromisoformat(wake))
-            for epoch, bed, wake in rows
-        ]
-    row = conn.execute(
-        "select target_bedtime, wake_time from public.participants where participant_id = %s",
-        (participant_id,),
-    ).fetchone()
-    return [Schedule(np.datetime64(0, "s"), row[0], row[1])]
+    return [Schedule(np.datetime64(epoch, "s"), bed, wake) for epoch, bed, wake in rows]
 
 
 def complete_analysis(

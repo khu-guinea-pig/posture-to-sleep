@@ -101,10 +101,6 @@ interface EventDao {
     /** [sinceUtc](UtcTime 형식) 이후에 기록된 특정 종류 이벤트. 문자열 정렬이 시간순과 같다. */
     @Query("SELECT * FROM event WHERE eventType = :type AND occurredAt >= :sinceUtc")
     suspend fun ofTypeSince(type: EventType, sinceUtc: String): List<EventEntity>
-
-    /** 한 참여자의 특정 종류 이벤트 중 가장 최근 것. 전송 상태와 상관없다. */
-    @Query("SELECT * FROM event WHERE participantId = :participantId AND eventType = :type ORDER BY occurredAt DESC LIMIT 1")
-    suspend fun latestOfType(participantId: String, type: EventType): EventEntity?
 }
 
 @Dao

@@ -3,7 +3,6 @@ package com.example.posturetosleep
 import android.app.Application
 import com.example.posturetosleep.core.AppCoreProvider
 import com.example.posturetosleep.data.PhaseSync
-import com.example.posturetosleep.data.ScheduleHistory
 import com.example.posturetosleep.data.local.createLocalSettingsStore
 import com.example.posturetosleep.data.sync.SyncScheduler
 import com.example.posturetosleep.notification.AppForeground
@@ -32,7 +31,6 @@ class PostureToSleepApp : Application() {
         super.onCreate()
         AppForeground.register(this) // 확인 알림은 앱이 백그라운드일 때만 띄운다
         ServiceAlarms.observeChanges(this, scope)
-        ScheduleHistory.observe(this, scope) // 일정 변경 이력: 워커가 과거 밤을 그 당시 일정으로 나눈다
         // 저장된 세션 상태를 화면이 열리기 전에 복구해 둔다.
         AppCoreProvider.get(this)
         SyncScheduler.schedulePeriodic(this) // 3시간마다 로컬 샘플·이벤트를 서버로 올린다
