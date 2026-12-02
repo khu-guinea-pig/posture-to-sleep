@@ -109,9 +109,10 @@ class OnboardingHost(
         if (registering) return
         val p = store.load()
         val id = p.participantId ?: run { navigator.push(AppRoute.ParticipantId); return }
-        // data-contract 3.1·7.2-1: 필수 시각과 로컬 집 위치를 설정한 뒤 등록한다.
-        if (permissions.status(PermissionItem.HOME_LOCATION) != PermissionState.GRANTED) {
-            registrationError = "집 위치를 먼저 저장해 주세요(집 위치 설정 › 설정)."
+        // data-contract 3.1·7.2-1: 필수 시각과 로컬 집 위치를 설정한 뒤 등록한다. 측정·개입에 필요한 권한도 함께 확인한다.
+        val missing = PermissionRules.missingForRegistration(permissions::status)
+        if (missing.isNotEmpty()) {
+            registrationError = "등록하려면 먼저 설정해 주세요: ${missing.joinToString(", ") { it.title }}"
             show(navigator.current)
             return
         }

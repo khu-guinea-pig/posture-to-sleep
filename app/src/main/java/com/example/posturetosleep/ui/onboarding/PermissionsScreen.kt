@@ -13,8 +13,8 @@ import com.example.posturetosleep.ui.design.DesignTokens.Palette
  * 5. 권한 설정(레퍼런스 5번, 진행 4 / 5).
  * - 항목은 문서·역할 기준([PermissionItem]). "사용량 접근"은 넣지 않는다(11-29 결정).
  * - 상태·요청은 [source]. "허용 필요"인 항목만 설정 버튼을 보인다. 시스템 창 결과가 오면 다시 그린다.
- * - 권한이 없어도 계속하기를 막지 않는다(위치 권한이 없으면 개입을 시작하지 않을 뿐, US-02).
- *   단 집 위치는 등록 전에 저장해야 한다(data-contract 3.1·7.2-1). 확인은 [OnboardingHost]가 한다.
+ * - 등록 전에 [PermissionRules.REQUIRED_FOR_REGISTRATION]을 모두 갖춰야 한다(동작 센서 제외). 확인은 [OnboardingHost]가 한다.
+ * - 흑백은 앱이 요청할 수 없어 연구자에게 연결을 요청하라고 안내한다.
  * - [errorMessage]: 등록 실패(네트워크 등) 안내. 다시 누르면 다시 시도한다.
  */
 class PermissionsScreen(
@@ -36,8 +36,8 @@ class PermissionsScreen(
             addView(DesignKit.topBar(c, onBack, step))
             addView(DesignKit.screenTitle(c, "권한 설정", "연구 참여와 개입 기능을 위해 아래 권한이 필요해요."))
             addView(DesignKit.card(c).apply { addView(list) }, DesignKit.cardParams(c))
-            addView(DesignKit.infoNote(c, "집 위치는 등록 전에 꼭 저장해 주세요. 다른 권한은 나중에 설정에서 바꿀 수 있어요. " +
-                "위치 권한이 없거나 집 안 여부를 확인할 수 없으면 개입을 시작하지 않아요."))
+            addView(DesignKit.infoNote(c, "동작 센서를 뺀 모든 항목을 설정해야 등록할 수 있어요. " +
+                "위치 권한이 '항상 허용'이 아니면 측정이 기록되지 않아요."))
             errorMessage?.let {
                 addView(DesignKit.text(c, it, DesignTokens.Type.LABEL, Palette.DANGER, bold = true).apply {
                     setPadding(0, DesignTokens.dp(c, 12f), 0, 0)
@@ -72,6 +72,11 @@ class PermissionsScreen(
             addView(badge)
             // 집 위치는 저장한 뒤에도 바꿀 수 있다(이사·잘못 저장).
             val changeHome = item == PermissionItem.HOME_LOCATION && state == PermissionState.GRANTED
+            if (state == PermissionState.RESEARCHER_GRANT) {
+                addView(DesignKit.text(c, "연구자에게 연결을 요청하세요", DesignTokens.Type.CAPTION, Palette.PRIMARY, bold = true).apply {
+                    setPadding(0, DesignTokens.dp(c, 6f), 0, 0)
+                })
+            }
             if (state == PermissionState.NEEDED || changeHome) {
                 addView(DesignKit.text(c, if (changeHome) "변경" else "설정", DesignTokens.Type.CAPTION, Palette.PRIMARY, bold = true).apply {
                     setPadding(0, DesignTokens.dp(c, 6f), 0, 0)
@@ -81,7 +86,10 @@ class PermissionsScreen(
                 })
             }
         }
-        return DesignKit.listRow(c, item.title, item.description, leading = LineIconView(c, iconOf(item)), trailing = trailing)
+        // 설정 화면에서 누를 순서를 항목 아래에 남겨 둔다(안내 창을 닫은 뒤에도 다시 볼 수 있게).
+        val subtitle = if (item.settingsSteps.isEmpty() || state == PermissionState.GRANTED) item.description
+            else item.description + "\n설정: " + item.settingsSteps.joinToString(" > ")
+        return DesignKit.listRow(c, item.title, subtitle, leading = LineIconView(c, iconOf(item)), trailing = trailing)
     }
 
     private fun iconOf(item: PermissionItem) = when (item) {
@@ -91,5 +99,6 @@ class PermissionsScreen(
         PermissionItem.OVERLAY -> LineIconView.Icon.LAYERS
         PermissionItem.GRAYSCALE -> LineIconView.Icon.CONTRAST
         PermissionItem.MOTION -> LineIconView.Icon.MOTION
+        PermissionItem.BATTERY -> LineIconView.Icon.BATTERY
     }
 }

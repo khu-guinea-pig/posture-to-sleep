@@ -10,6 +10,7 @@ import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
@@ -43,8 +44,24 @@ object PermissionRules {
         val overlayGranted: Boolean,
         val secureSettingsDeclared: Boolean,
         val secureSettingsGranted: Boolean,
-        val gravitySensor: Boolean
+        val gravitySensor: Boolean,
+        /** 배터리 최적화 예외인지(`PowerManager.isIgnoringBatteryOptimizations`). */
+        val batteryUnrestricted: Boolean
     )
+
+    /** 등록 전에 모두 [PermissionState.GRANTED]여야 하는 항목. 동작 센서는 가속도계로 대신할 수 있어 넣지 않는다. */
+    val REQUIRED_FOR_REGISTRATION = listOf(
+        PermissionItem.LOCATION,
+        PermissionItem.HOME_LOCATION,
+        PermissionItem.NOTIFICATIONS,
+        PermissionItem.OVERLAY,
+        PermissionItem.GRAYSCALE,
+        PermissionItem.BATTERY
+    )
+
+    /** 등록하려면 더 갖춰야 하는 항목. 비어 있으면 등록할 수 있다. */
+    fun missingForRegistration(statusOf: (PermissionItem) -> PermissionState): List<PermissionItem> =
+        REQUIRED_FOR_REGISTRATION.filter { statusOf(it) != PermissionState.GRANTED }
 
     fun status(item: PermissionItem, f: Facts): PermissionState = when (item) {
         // main 지오펜스는 정확한 위치와 백그라운드 위치가 모두 있어야 등록된다(HomeGeofenceRules.availability).
@@ -62,6 +79,7 @@ object PermissionRules {
             else -> PermissionState.RESEARCHER_GRANT
         }
         PermissionItem.MOTION -> if (f.gravitySensor) PermissionState.GRANTED else PermissionState.UNAVAILABLE
+        PermissionItem.BATTERY -> if (f.batteryUnrestricted) PermissionState.GRANTED else PermissionState.NEEDED
     }
 
     enum class LocationStep { FOREGROUND, BACKGROUND, DONE }
@@ -82,12 +100,17 @@ object PermissionRules {
 
 /**
  * 일반 경로의 권한 상태·요청. main Manifest에 선언된 권한만 요청하고 Manifest는 바꾸지 않는다.
- * - 위치: 정확한 위치 → 백그라운드 위치 순으로 요청(지오펜스 조건).
+ * - 위치: 정확한 위치 → 백그라운드 위치 순으로 요청(지오펜스 조건). 정확한 위치를 허용하면 설정을 다시 누르지 않아도
+ *   이어서 백그라운드 위치를 요청한다([onPermissionResult]). 시스템 창에는 '항상 허용'이 없어서다.
  * - 알림: Android 13 이상 `POST_NOTIFICATIONS`를 요청한다. 상태는 main 확인 알림과 같은 기준
  *   ([ConfirmationNotifier.canNotify]: 앱 알림 허용 + "개입 확인" 채널 켜짐)으로 보여 주고, 권한은 있는데 알림이 꺼져 있으면
  *   앱 알림 설정 화면을 연다. 권한이 없으면 main이 알림을 조용히 건너뛴다(PR #22).
  * - 다른 앱 위 표시: 시스템 설정 화면("다른 앱 위에 표시")을 연다. 돌아오면 상태를 다시 그린다.
  * - 흑백: 앱이 요청할 수 없다(연구자가 PC로 부여). 상태만 보여 준다.
+ * - 시스템 설정 화면으로 보낼 때는 먼저 [PermissionItem.settingsSteps]를 안내 창으로 보여 주고, "설정 열기"를 눌러야 연다.
+ *   토스트는 금방 사라져서 쓰지 않는다.
+ * - 배터리: 이 앱의 앱 정보 화면을 연다(앱 배터리 화면을 바로 여는 공개 방법은 없다). 바로 묻는 창
+ *   (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`)은 쓰지 않는다.
  * - 집 위치: "현재 위치를 집으로" 또는 "주소로 찾기"([HomeAddressSearch])로 고른 좌표를 main
  *   `LocalSettings.homeLocation`(반경 100m)에 저장하고 main 지오펜스를 다시 맞춘다. 저장한 뒤에도 바꿀 수 있다.
  *   좌표는 기기 안에만 두고 화면·로그에 남기지 않는다.
@@ -115,6 +138,18 @@ class AndroidPermissions(
         listener?.invoke()
     }
 
+    /** 시스템 권한 창의 결과. 정확한 위치를 받았으면 이어서 '항상 허용'을 요청한다. */
+    fun onPermissionResult(requestCode: Int) {
+        if (requestCode == REQ_LOCATION &&
+            PermissionRules.nextLocationStep(
+                granted(Manifest.permission.ACCESS_FINE_LOCATION), granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            ) == PermissionRules.LocationStep.BACKGROUND
+        ) {
+            requestLocation()
+        }
+        notifyChanged()
+    }
+
     /** Activity가 끝날 때 진행 중인 위치 측정을 멈춘다. */
     fun release() {
         listener = null
@@ -128,6 +163,7 @@ class AndroidPermissions(
         PermissionItem.NOTIFICATIONS -> requestNotifications()
         PermissionItem.HOME_LOCATION -> chooseHomeMethod()
         PermissionItem.OVERLAY -> openOverlaySettings()
+        PermissionItem.BATTERY -> openBatterySettings()
         else -> false
     }
 
@@ -143,16 +179,34 @@ class AndroidPermissions(
         // 중력 센서가 없으면 가속도계로 대신한다(SensorHub).
         gravitySensor = app.getSystemService(SensorManager::class.java)?.let {
             it.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: it.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        } != null
+        } != null,
+        batteryUnrestricted = app.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(app.packageName) == true
     )
+
+    /** 설정 화면에서 누를 순서를 안내 창으로 보여 주고, "설정 열기"를 누르면 [open]을 부른다. */
+    private fun guideThen(steps: List<String>, open: () -> Unit): Boolean {
+        AlertDialog.Builder(activity)
+            .setTitle("설정에서 이렇게 바꿔 주세요")
+            .setMessage(steps.mapIndexed { i, step -> "${i + 1}. $step" }.joinToString("\n"))
+            .setPositiveButton("설정 열기") { _, _ -> open() }
+            .setNegativeButton("취소", null)
+            .show()
+        return true
+    }
+
+    private fun openAppDetails() = activity.startActivity(
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null))
+    )
+
+    private fun openBatterySettings(): Boolean = guideThen(PermissionItem.BATTERY.settingsSteps) { openAppDetails() }
 
     private fun openOverlaySettings(): Boolean {
         if (Manifest.permission.SYSTEM_ALERT_WINDOW !in declared) return false
-        toast("목록에서 이 앱을 찾아 '다른 앱 위에 표시'를 허용해 주세요.")
-        activity.startActivity(
-            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.fromParts("package", app.packageName, null))
-        )
-        return true
+        return guideThen(PermissionItem.OVERLAY.settingsSteps) {
+            activity.startActivity(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.fromParts("package", app.packageName, null))
+            )
+        }
     }
 
     private fun notificationPermissionGranted(): Boolean =
@@ -161,11 +215,14 @@ class AndroidPermissions(
     /** 권한이 없으면 요청하고, 권한은 있는데 알림(또는 "개입 확인" 채널)이 꺼져 있으면 앱 알림 설정을 연다. */
     private fun requestNotifications(): Boolean {
         if (!notificationPermissionGranted()) {
-            return requestRuntime(Manifest.permission.POST_NOTIFICATIONS, REQ_NOTIFICATIONS)
+            return requestRuntime(
+                Manifest.permission.POST_NOTIFICATIONS, REQ_NOTIFICATIONS, settingsSteps = PermissionItem.NOTIFICATIONS.settingsSteps
+            )
         }
-        toast("알림과 '개입 확인' 알림을 켜 주세요.")
-        activity.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName))
-        return true
+        // 앱 알림 설정 화면이 바로 열리므로 첫 단계("알림")는 뺀다.
+        return guideThen(PermissionItem.NOTIFICATIONS.settingsSteps.drop(1)) {
+            activity.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName))
+        }
     }
 
     private fun requestLocation(): Boolean {
@@ -175,25 +232,30 @@ class AndroidPermissions(
         return when (step) {
             PermissionRules.LocationStep.FOREGROUND -> requestRuntime(
                 Manifest.permission.ACCESS_FINE_LOCATION, REQ_LOCATION,
-                extra = arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION)
+                extra = arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION),
+                settingsSteps = PermissionItem.LOCATION.settingsSteps
             )
-            PermissionRules.LocationStep.BACKGROUND -> {
-                toast("다음 화면에서 위치 권한을 '항상 허용'으로 바꿔 주세요.")
-                requestRuntime(Manifest.permission.ACCESS_BACKGROUND_LOCATION, REQ_BACKGROUND_LOCATION)
+            PermissionRules.LocationStep.BACKGROUND -> guideThen(PermissionItem.LOCATION.settingsSteps) {
+                requestRuntime(Manifest.permission.ACCESS_BACKGROUND_LOCATION, REQ_BACKGROUND_LOCATION, settingsSteps = null)
             }
             PermissionRules.LocationStep.DONE -> false
         }
     }
 
-    private fun requestRuntime(permission: String, code: Int, extra: Array<String> = emptyArray()): Boolean {
+    /**
+     * [settingsSteps]: 시스템 창을 띄울 수 없어 앱 정보 화면으로 보낼 때 안내 창에 보여 줄 순서.
+     * null이면 이미 안내했으므로 바로 연다.
+     */
+    private fun requestRuntime(
+        permission: String,
+        code: Int,
+        extra: Array<String> = emptyArray(),
+        settingsSteps: List<String>?
+    ): Boolean {
         val key = "asked_$permission"
         val asked = prefs.getString(key) == "1"
         if (PermissionRules.shouldOpenSettings(asked, activity.shouldShowRequestPermissionRationale(permission))) {
-            toast("설정에서 권한을 허용해 주세요.")
-            activity.startActivity(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null))
-            )
-            return true
+            return if (settingsSteps == null) { openAppDetails(); true } else guideThen(settingsSteps) { openAppDetails() }
         }
         prefs.putString(key, "1")
         activity.requestPermissions(arrayOf(permission) + extra, code)

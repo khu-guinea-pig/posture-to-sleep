@@ -16,7 +16,7 @@ import com.example.posturetosleep.ui.design.DesignTokens.Palette
  * 24×24 격자 기준 좌표를 View 크기에 맞춰 늘린다.
  */
 class LineIconView(context: Context, private val icon: Icon, private val color: Int = Palette.PRIMARY) : View(context) {
-    enum class Icon { CALENDAR, LOCATION, HOME, BELL, LAYERS, CONTRAST, MOTION }
+    enum class Icon { CALENDAR, LOCATION, HOME, BELL, LAYERS, CONTRAST, MOTION, BATTERY }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -92,6 +92,12 @@ class LineIconView(context: Context, private val icon: Icon, private val color: 
                 rect.set(8f, 4f, 16f, 20f); canvas.drawRoundRect(rect, 2f, 2f, paint)
                 rect.set(1f, 7f, 7f, 17f); canvas.drawArc(rect, 130f, 100f, false, paint)
                 rect.set(17f, 7f, 23f, 17f); canvas.drawArc(rect, -50f, 100f, false, paint)
+            }
+            Icon.BATTERY -> {
+                rect.set(3f, 7f, 19f, 17f); canvas.drawRoundRect(rect, 2f, 2f, paint)
+                canvas.drawLine(21f, 10.5f, 21f, 13.5f, paint)
+                path.moveTo(12f, 9f); path.lineTo(9f, 12.5f); path.lineTo(13f, 12.5f); path.lineTo(10f, 15f)
+                canvas.drawPath(path, paint)
             }
         }
         canvas.restore()
