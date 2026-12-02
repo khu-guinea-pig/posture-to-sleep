@@ -59,6 +59,7 @@ private object NoGrayscale : GrayscaleOutput {
  * 일반 개입의 프로세스 수준 실행기(12-02). 앱 화면(MainActivity)이 닫혀도(뒤로 가기 두 번·최근 앱에서 밀어서 닫기)
  * 수집 서비스가 살아 있는 동안 자세 판단과 휴대폰 전체 효과(흑백·가림·3D 안내 팝업)를 이어 간다.
  *
+ * - 흑백 단계 3D 안내는 처음 3초 펼쳤다가 오른쪽 아래 버블로 접고, 버블을 누르면 5초 다시 펼친다([GuideBubblePolicy]).
  * - 판단기([driver])는 프로세스에 하나다. 앱 화면은 이 판단기를 읽기만 하고 직접 진행하지 않으므로
  *   `StageChanged`가 두 번 가거나 흑백이 깜빡이지 않는다. 화면 회전·화면 재생성에도 판단이 처음부터 다시 시작되지 않는다.
  * - 휴대폰 전체 출력은 앱 컨텍스트만 쓴다. 권한이 없을 때 쓰는 앱 안 미리보기는 화면이 붙어 있을 때만 그린다.
@@ -99,6 +100,10 @@ class InterventionRuntime private constructor(private val app: Context) {
     private var alertGuideFading = false
     private val alertGuideConfig = GuideConfig()
     private var effectsShown = false
+    /** 12-02: 흑백 단계 안내를 펼칠지 구석 버블로 접을지. 다른 앱 위 창을 쓸 수 있을 때만 버블을 쓴다. */
+    private val bubblePolicy = GuideBubblePolicy()
+    private val bubble = GuideBubbleWindow(app) { bubblePolicy.onTap(SystemClock.elapsedRealtime()) }
+    private var bubbleMode = GuideBubblePolicy.Mode.HIDDEN
 
     /** 이번 틱에 3D 안내 팝업을 띄웠으면 true(화면 카드의 안내는 내린다). */
     var alertWanted = false
@@ -197,7 +202,7 @@ class InterventionRuntime private constructor(private val app: Context) {
             renderer.render(it.effect, keepOverlayWindow = alertWanted)
             effectsShown = true
         }
-        if (alertWanted) showAlertGuide() else hideAlertGuide()
+        renderAlertGuide()
         if (v is InterventionView.Running) {
             driver.lastFrame?.guidance?.let {
                 // 목표 시각 안내: 시점마다 한 번만 나오므로 나온 그 틱에 토스트로도 띄운다(앱 화면이 없어도).
@@ -207,6 +212,25 @@ class InterventionRuntime private constructor(private val app: Context) {
         } else {
             currentGuidance = null
         }
+    }
+
+    /**
+     * 3D 안내를 그린다. 다른 앱 위 창을 쓸 수 있으면 펼침(화면 전체 안내) ↔ 버블(오른쪽 아래)로 오가고,
+     * 없으면(앱 화면 층에 그리는 경우) 예전처럼 안내가 필요한 동안 펼쳐 둔다.
+     */
+    private fun renderAlertGuide() {
+        if (!phoneOverlay.isAvailable()) {
+            bubble.hide()
+            if (alertWanted) showAlertGuide() else hideAlertGuide()
+            return
+        }
+        val mode = bubblePolicy.update(alertWanted, SystemClock.elapsedRealtime())
+        if (mode != bubbleMode) {
+            Log.i(TAG, "자세 안내: $bubbleMode → $mode")
+            bubbleMode = mode
+        }
+        if (mode == GuideBubblePolicy.Mode.EXPANDED) showAlertGuide() else hideAlertGuide()
+        if (mode == GuideBubblePolicy.Mode.BUBBLE) bubble.show() else bubble.hide()
     }
 
     /** 목표 밖(흑백) 상태로 개입 중인데 개입 화면 카드의 안내가 보이지 않으면 true. */
@@ -273,6 +297,9 @@ class InterventionRuntime private constructor(private val app: Context) {
         effectsShown = false
         alertWanted = false
         removeAlertGuide()
+        bubblePolicy.update(false, SystemClock.elapsedRealtime())
+        bubbleMode = GuideBubblePolicy.Mode.HIDDEN
+        bubble.hide()
     }
 
     companion object {
