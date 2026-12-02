@@ -218,21 +218,28 @@ class AndroidPermissions(
         return when (step) {
             PermissionRules.LocationStep.FOREGROUND -> requestRuntime(
                 Manifest.permission.ACCESS_FINE_LOCATION, REQ_LOCATION,
-                extra = arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION)
+                extra = arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION),
+                settingsHint = LOCATION_SETTINGS_HINT
             )
             PermissionRules.LocationStep.BACKGROUND -> {
-                toast("권한 > 위치 > '항상 허용'을 선택해주세요")
-                requestRuntime(Manifest.permission.ACCESS_BACKGROUND_LOCATION, REQ_BACKGROUND_LOCATION)
+                toast(LOCATION_SETTINGS_HINT)
+                requestRuntime(Manifest.permission.ACCESS_BACKGROUND_LOCATION, REQ_BACKGROUND_LOCATION, settingsHint = null)
             }
             PermissionRules.LocationStep.DONE -> false
         }
     }
 
-    private fun requestRuntime(permission: String, code: Int, extra: Array<String> = emptyArray()): Boolean {
+    /** [settingsHint]: 시스템 창을 띄울 수 없어 앱 정보 화면으로 보낼 때의 안내. null이면 이미 안내했으므로 띄우지 않는다. */
+    private fun requestRuntime(
+        permission: String,
+        code: Int,
+        extra: Array<String> = emptyArray(),
+        settingsHint: String? = "설정에서 권한을 허용해 주세요."
+    ): Boolean {
         val key = "asked_$permission"
         val asked = prefs.getString(key) == "1"
         if (PermissionRules.shouldOpenSettings(asked, activity.shouldShowRequestPermissionRationale(permission))) {
-            toast("설정에서 권한을 허용해 주세요.")
+            settingsHint?.let(::toast)
             activity.startActivity(
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null))
             )
@@ -346,5 +353,6 @@ class AndroidPermissions(
         const val REQ_LOCATION = 4101
         const val REQ_BACKGROUND_LOCATION = 4102
         const val REQ_NOTIFICATIONS = 4103
+        private const val LOCATION_SETTINGS_HINT = "권한 > 위치 > '항상 허용'을 선택하고 '정확한 위치 사용'을 켜주세요"
     }
 }
