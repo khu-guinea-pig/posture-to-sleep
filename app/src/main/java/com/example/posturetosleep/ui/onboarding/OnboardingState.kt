@@ -54,7 +54,7 @@ object ParticipantIdRule {
     fun isValid(raw: String): Boolean = problem(raw) == null
 }
 
-/** 온보딩 순서와 완료 판단. 순서: Splash → Consent → ParticipantId → SleepSchedule → Permissions → (등록). */
+/** 온보딩 순서와 완료 판단. 순서: Splash → 실험 안내(OnboardingGuide 1~4) → Consent → ParticipantId → SleepSchedule → Permissions → (등록). */
 object OnboardingFlow {
     /** 온보딩을 마쳤는지. 등록은 성공했거나, 등록 경로가 연결 전이라 기기 안에서 마친 경우. */
     fun isComplete(progress: OnboardingProgress, bedtime: BedtimeSettings): Boolean =
@@ -65,7 +65,7 @@ object OnboardingFlow {
 
     /** 아직 끝내지 않은 첫 화면(스플래시 다음). 모두 끝났으면 null. */
     fun firstIncomplete(progress: OnboardingProgress, bedtime: BedtimeSettings): AppRoute? = when {
-        !progress.consentAccepted -> AppRoute.Consent
+        !progress.consentAccepted -> AppRoute.OnboardingGuide(1)
         progress.participantId?.let { ParticipantIdRule.isValid(it) } != true ||
             progress.registration == RegistrationStatus.DuplicateId -> AppRoute.ParticipantId
         !bedtime.isComplete -> AppRoute.SleepSchedule

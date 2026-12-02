@@ -159,7 +159,8 @@ class MainActivity : Activity() {
                 trigger = { DeviceInputs.triggerStatus.value },
                 effect = { retained.interventionDriver?.lastFrame?.effect },
                 mask = { maskStore.load().style.label }
-            ))
+            ),
+            measurementStartedAt = { stores.settings.current.measurementStartedAt })
 
         handleConfirmationIntent(intent) // 확인 알림을 눌러 열었으면(새로 열림)
 
@@ -299,7 +300,8 @@ class MainActivity : Activity() {
         phase = AppPhase.MAIN
         onboarding = null
         shell = MainShell(this, store, AppCoreParticipantInfo(onboardingStore, appCore, stores.cachedPhase),
-            AppCoreTargetPosture(appCore, stores::candidateLabel, stores.cachedPhase), main, routes)
+            AppCoreTargetPosture(appCore, stores::candidateLabel, stores.cachedPhase), main, routes,
+            measurementStartedAt = { stores.settings.current.measurementStartedAt })
         main.listener = { renderMain() }
         if (saved == null) {
             main.resetTo(AppRoute.Home)

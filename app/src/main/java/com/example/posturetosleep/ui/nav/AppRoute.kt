@@ -21,6 +21,8 @@ sealed class AppRoute(val key: String) {
 
     // 1. 시작·온보딩
     data object Splash : AppRoute("splash")
+    /** 실험 안내(최초 진입, 동의 전). [page]는 1부터. */
+    data class OnboardingGuide(val page: Int) : AppRoute("$GUIDE_PREFIX$page")
     data object Consent : AppRoute("consent") { override val onboardingStep get() = OnboardingStep.CONSENT }
     data object ParticipantId : AppRoute("participant_id") { override val onboardingStep get() = OnboardingStep.PARTICIPANT_ID }
     data object SleepSchedule : AppRoute("sleep_schedule") { override val onboardingStep get() = OnboardingStep.BEDTIME }
@@ -36,6 +38,9 @@ sealed class AppRoute(val key: String) {
 
     /** 설정 → 권한 상태(온보딩 [Permissions] 화면을 "확인" 버튼으로 다시 씀. 진행 표시 없음, 7단계). */
     data object SettingsPermissions : AppRoute("settings_permissions")
+
+    /** 설정 → 실험 안내(온보딩 [OnboardingGuide]와 같은 화면, 마지막 쪽 버튼은 "확인"). */
+    data class SettingsGuide(val page: Int) : AppRoute("$SETTINGS_GUIDE_PREFIX$page")
 
     // 3. 자세 후보
     data object CandidateList : AppRoute("candidate_list")
@@ -65,6 +70,8 @@ sealed class AppRoute(val key: String) {
     companion object {
         private const val PREVIEW_PREFIX = "candidate_preview:"
         private const val DEV_PREVIEW_PREFIX = "dev_candidate_preview:"
+        private const val GUIDE_PREFIX = "experiment_guide:"
+        private const val SETTINGS_GUIDE_PREFIX = "settings_guide:"
 
         private val SIMPLE: Map<String, AppRoute> by lazy {
             listOf(
@@ -79,6 +86,8 @@ sealed class AppRoute(val key: String) {
         /** [key]로 경로를 되살린다. 모르는 값이면 null. */
         fun fromKey(key: String): AppRoute? {
             SIMPLE[key]?.let { return it }
+            guidePage(key, GUIDE_PREFIX)?.let { return OnboardingGuide(it) }
+            guidePage(key, SETTINGS_GUIDE_PREFIX)?.let { return SettingsGuide(it) }
             if (key.startsWith(PREVIEW_PREFIX)) {
                 val id = key.removePrefix(PREVIEW_PREFIX)
                 return if (id.isNotBlank()) CandidatePreview(id) else null
@@ -89,6 +98,12 @@ sealed class AppRoute(val key: String) {
             }
             return null
         }
+
+        private fun guidePage(key: String, prefix: String): Int? =
+            if (key.startsWith(prefix)) key.removePrefix(prefix).toIntOrNull()?.takeIf { it in 1..GUIDE_PAGES } else null
+
+        /** 실험 안내 쪽 수. */
+        const val GUIDE_PAGES = 4
 
         /** 온보딩 진행 표시의 전체 단계 수([OnboardingStep] 개수). */
         val ONBOARDING_TOTAL: Int get() = OnboardingStep.entries.size

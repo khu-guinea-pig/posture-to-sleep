@@ -19,6 +19,8 @@ import com.example.posturetosleep.ui.intervention.InterventionFlowScreen
 import com.example.posturetosleep.ui.intervention.PostureTestScreen
 import com.example.posturetosleep.ui.nav.AppRoute
 import com.example.posturetosleep.ui.nav.RouteNavigator
+import com.example.posturetosleep.ui.onboarding.ExperimentGuideScreen
+import com.example.posturetosleep.ui.onboarding.ExperimentSchedule
 import com.example.posturetosleep.ui.onboarding.PermissionStatusSource
 import com.example.posturetosleep.ui.onboarding.PermissionsScreen
 import com.example.posturetosleep.ui.session.dev.DevInterventionScreen
@@ -26,6 +28,8 @@ import com.example.posturetosleep.ui.session.dev.DevInterventionState
 import com.example.posturetosleep.ui.settings.BedtimeSettings
 import com.example.posturetosleep.ui.settings.BedtimeSettingsScreen
 import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
+import java.time.LocalDate
+import java.time.ZoneId
 
 /** 만든 화면과, 회전 때 Bundle에 담을 입력 중 값을 읽는 방법. View는 저장하지 않는다. */
 class ScreenHandle(
@@ -58,7 +62,9 @@ class AppScreens(
     private val legacy: ParticipantNavigator,
     private val allowDevRoutes: Boolean,
     /** [개발자 모드] 상태 값. */
-    private val debugStatus: DebugStatusSource = NotConnectedDebugStatus
+    private val debugStatus: DebugStatusSource = NotConnectedDebugStatus,
+    /** 실험 안내 일정의 기준. main `LocalSettings.measurementStartedAt`(없으면 오늘 기준). */
+    private val measurementStartedAt: () -> String? = { null }
 ) {
     private val c = context
 
@@ -76,6 +82,16 @@ class AppScreens(
             }
             AppRoute.SettingsPermissions -> ScreenHandle(PermissionsScreen(c, permissions, step = null, errorMessage = null,
                 onBack = { routes.back() }, buttonLabel = "확인") { routes.back() }.root)
+            is AppRoute.SettingsGuide -> {
+                val today = LocalDate.now()
+                val schedule = ExperimentSchedule.from(measurementStartedAt(), ZoneId.systemDefault(), today)
+                ScreenHandle(ExperimentGuideScreen(c, route.page, schedule, today, onBack = { routes.back() },
+                    lastButtonLabel = "확인") {
+                    // 마지막 쪽이면 쌓인 안내 쪽을 모두 내려 설정으로 돌아간다
+                    if (route.page < ExperimentGuideScreen.PAGES) routes.go(AppRoute.SettingsGuide(route.page + 1))
+                    else repeat(route.page) { routes.back() }
+                }.root)
+            }
             AppRoute.CandidateList -> candidateList(candidates, drafts)
             is AppRoute.CandidatePreview -> ScreenHandle(CandidatePreviewScreen(c, route.candidateId, candidates) { routes.back() }.root)
 

@@ -8,9 +8,11 @@ import com.example.posturetosleep.ui.nav.AppRoute
 import com.example.posturetosleep.ui.settings.BedtimeSettings
 import com.example.posturetosleep.ui.settings.BedtimeSettingsScreen
 import com.example.posturetosleep.ui.settings.BedtimeSettingsStore
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
- * 온보딩 틀(2단계). 순서: Splash → Consent → ParticipantId → SleepSchedule → Permissions → (등록).
+ * 온보딩 틀(2단계). 순서: Splash → 실험 안내([ExperimentGuideScreen] 4쪽) → Consent → ParticipantId → SleepSchedule → Permissions → (등록).
  * - 화면 이동은 [AppNavigator], 화면 View는 경로가 바뀔 때마다 새로 만든다(상태는 저장소에 있음).
  * - 스플래시 뒤: 이미 온보딩을 마쳤으면 바로 [onComplete], 아니면 아직 끝내지 않은 첫 화면부터.
  * - 권한 화면의 계속하기 → [registrar]로 등록 시도. 결과:
@@ -67,6 +69,14 @@ class OnboardingHost(
     private fun show(route: AppRoute) {
         val view = when (route) {
             AppRoute.Splash -> SplashScreen(context) { afterSplash() }.root
+            is AppRoute.OnboardingGuide -> {
+                // 아직 등록 전이라 측정 시작일이 없다 → 오늘 기준 일정
+                val today = LocalDate.now()
+                ExperimentGuideScreen(context, route.page, ExperimentSchedule.from(null, ZoneId.systemDefault(), today), today,
+                    onBack = if (route.page > 1) ({ navigator.back() }) else null, lastButtonLabel = "다음") {
+                    navigator.push(if (route.page < ExperimentGuideScreen.PAGES) AppRoute.OnboardingGuide(route.page + 1) else AppRoute.Consent)
+                }.root
+            }
             AppRoute.Consent -> ConsentScreen(context) {
                 store.save(store.load().copy(consentAccepted = true))
                 navigator.push(AppRoute.ParticipantId)
