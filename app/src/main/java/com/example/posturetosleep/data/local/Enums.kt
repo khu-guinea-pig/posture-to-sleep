@@ -6,7 +6,7 @@ enum class SyncStatus { PENDING, SYNCED, CONFLICT }
 /** 세션 종료 이유. `SESSION_ENDED` 이벤트의 `end_reason`과 같은 값이다. */
 enum class SessionEndReason { SCREEN_OFF_30_MIN, CANCELLED_TODAY }
 
-/** `docs/data-contract.md` 5절 이벤트 카탈로그의 `event_type` 17종. */
+/** `docs/data-contract.md` 5절 이벤트 카탈로그의 `event_type` 18종. */
 enum class EventType {
     SESSION_STARTED,
     CONFIRMATION_SHOWN,
@@ -24,5 +24,6 @@ enum class EventType {
     SCREEN_TURNED_ON,
     SCREEN_TURNED_OFF,
     TIMING_INTERRUPTED,
-    UPLOAD_FAILED
+    UPLOAD_FAILED,
+    SCHEDULE_CHANGED
 }

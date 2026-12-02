@@ -11,7 +11,7 @@ import numpy as np
 import psycopg
 from psycopg.types.json import Jsonb
 
-from posture_worker.clustering import Candidate
+from posture_worker.clustering import Candidate, Schedule
 
 FETCH_ROWS = 10_000
 MAX_ATTEMPTS = 3
@@ -101,13 +101,33 @@ def load_samples(conn: psycopg.Connection, participant_id: str) -> tuple[np.ndar
     return np.concatenate(times).astype("datetime64[ms]"), np.concatenate(gravs)
 
 
-def load_schedule(conn: psycopg.Connection, participant_id: str) -> tuple[time, time]:
-    """participants의 (target_bedtime, wake_time)을 읽는다. 군집화의 밤 단위 구분에 쓴다."""
+def load_schedules(conn: psycopg.Connection, participant_id: str) -> list[Schedule]:
+    """수면 일정 이력을 effective_from 오름차순으로 읽는다. 군집화의 밤 단위 구분에 쓴다.
+
+    앱이 일정을 바꿀 때마다 남기는 SCHEDULE_CHANGED 이벤트가 기준이다. 이벤트가 없으면(이 이벤트를
+    보내기 전 앱) participants의 현재 일정 하나를 모든 샘플에 쓴다.
+    """
+    rows = conn.execute(
+        """
+        select extract(epoch from occurred_at)::bigint,
+               payload ->> 'target_bedtime', payload ->> 'wake_time'
+          from public.intervention_events
+         where participant_id = %s
+           and event_type = 'SCHEDULE_CHANGED'
+         order by occurred_at
+        """,
+        (participant_id,),
+    ).fetchall()
+    if rows:
+        return [
+            Schedule(np.datetime64(epoch, "s"), time.fromisoformat(bed), time.fromisoformat(wake))
+            for epoch, bed, wake in rows
+        ]
     row = conn.execute(
         "select target_bedtime, wake_time from public.participants where participant_id = %s",
         (participant_id,),
     ).fetchone()
-    return row[0], row[1]
+    return [Schedule(np.datetime64(0, "s"), row[0], row[1])]
 
 
 def complete_analysis(

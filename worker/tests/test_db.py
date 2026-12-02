@@ -12,9 +12,10 @@ from uuid import uuid4
 import numpy as np
 import psycopg
 import pytest
+from psycopg.types.json import Jsonb
 
 from posture_worker import db
-from posture_worker.clustering import Candidate
+from posture_worker.clustering import Candidate, Schedule
 
 DSN = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DSN, reason="TEST_DATABASE_URL not set")
@@ -90,9 +91,25 @@ def test_load_samples_streams_more_than_one_batch(conn, monkeypatch):
     assert list(g[:, 0]) == list(range(7))
 
 
-def test_load_schedule(conn):
+def add_schedule_changed(c, pid, at, bed, wake):
+    c.execute("insert into public.intervention_events (event_id, participant_id, event_type, occurred_at, payload) "
+              "values (%s, %s, 'SCHEDULE_CHANGED', %s, %s)",
+              (uuid4(), pid, at, Jsonb({"target_bedtime": bed, "wake_time": wake})))
+
+
+def test_load_schedules_falls_back_to_participant(conn):
     add_participant(conn, "p")
-    assert db.load_schedule(conn, "p") == (time(23), time(7))
+    assert db.load_schedules(conn, "p") == [Schedule(np.datetime64(0, "s"), time(23), time(7))]
+
+
+def test_load_schedules_from_events(conn):
+    add_participant(conn, "p")
+    add_schedule_changed(conn, "p", "2026-11-22T03:00:00Z", "01:00", "09:00")
+    add_schedule_changed(conn, "p", "2026-11-20T03:00:00Z", "23:30", "07:00")  # 순서와 상관없이 시간순
+    assert db.load_schedules(conn, "p") == [
+        Schedule(np.datetime64("2026-11-20T03:00:00"), time(23, 30), time(7)),
+        Schedule(np.datetime64("2026-11-22T03:00:00"), time(1), time(9)),
+    ]
 
 
 def test_success_flow(conn):

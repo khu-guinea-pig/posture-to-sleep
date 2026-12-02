@@ -59,13 +59,13 @@ def process_participant(conn, participant_id: str) -> None:
 
     try:
         occurred_at, gravity = db.load_samples(conn, participant_id)
-        bedtime, wake = db.load_schedule(conn, participant_id)
+        schedules = db.load_schedules(conn, participant_id)
     except Exception as e:
         fail(LOAD_ERROR, _summary(e))
         return
 
     try:
-        candidates = clustering.cluster(occurred_at, gravity, bedtime, wake)
+        candidates = clustering.cluster(occurred_at, gravity, schedules)
     except clustering.NotEnoughSamples as e:
         fail(NO_SAMPLES, str(e)[:SUMMARY_MAX])
         return

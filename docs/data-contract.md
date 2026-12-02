@@ -82,6 +82,7 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 | SCREEN\_TURNED\_OFF | 스마트폰 화면이 꺼질 때. 저장 구간이 시작될 때 이미 꺼져 있으면 그 시각에 한 번 | `{}` | 변경 시각은`occurred_at` |
 | TIMING\_INTERRUPTED | 재부팅으로 지속 시간 판정 초기화 | `reason`: `DEVICE_REBOOT`; `interrupted_timer_type`: `POSTURE_HOLD` / `SCREEN_OFF` | 중단 시각은`occurred_at` |
 | UPLOAD\_FAILED | 전송 실패 | `error_code`: 문자열; `retry_count`: 0 이상 정수 | 위치 정보·자유 입력은 기록하지 않음 |
+| SCHEDULE\_CHANGED | 참여자 ID와 취침·기상 시각이 모두 있고 일정이 직전 기록과 달라질 때(첫 기록 포함) | `target_bedtime`, `wake_time`: `"HH:mm"` 문자열 | `session_id = NULL`; 변경 시각은`occurred_at`. 워커는 샘플 시각에 유효했던 일정으로 밤을 나누며, 이 이벤트가 없는 참여자는 `participants`의 현재 일정을 쓴다 |
 
 - 서버 이벤트에는 위치 판정값이나 지오펜스 출입 시각을 기록하지 않는다. 샘플과 이벤트 `payload`에 불필요한 디버그 메시지나 사용자 자유 입력을 포함하지 않는다.
 

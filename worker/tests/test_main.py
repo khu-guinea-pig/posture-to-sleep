@@ -8,7 +8,7 @@ import pytest
 
 import posture_worker.__main__ as m
 from posture_worker import clustering
-from posture_worker.clustering import Candidate
+from posture_worker.clustering import Candidate, Schedule
 
 PID = "p1"
 CAND = Candidate(0.0, -1.0, 0.0, 2, date(2026, 11, 21))
@@ -20,7 +20,8 @@ def calls(monkeypatch):
     monkeypatch.setattr(m.db, "start_analysis", lambda conn, pid: rec["attempt"])
     monkeypatch.setattr(m.db, "load_samples",
                         lambda conn, pid: (np.array(["2026-11-20T14:00"], dtype="datetime64[ms]"), np.zeros((1, 3))))
-    monkeypatch.setattr(m.db, "load_schedule", lambda conn, pid: (time(23), time(7)))
+    monkeypatch.setattr(m.db, "load_schedules",
+                        lambda conn, pid: [Schedule(np.datetime64(0, "s"), time(23), time(7))])
     monkeypatch.setattr(m.db, "complete_analysis", lambda conn, pid, aid, ver, c: rec["complete"].append((aid, c)))
     monkeypatch.setattr(m.db, "fail_analysis", lambda conn, pid, aid, code, s, ver: rec["fail"].append((aid, code)))
     return rec
