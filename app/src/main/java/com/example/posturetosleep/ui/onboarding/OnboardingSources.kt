@@ -36,7 +36,7 @@ enum class PermissionItem(val title: String, val description: String) {
     OVERLAY("다른 앱 위에 표시", "자세 안내와 화면 가림을 다른 앱 위에 보여 줘요."),
     GRAYSCALE("흑백 설정", "자세에서 벗어나면 화면을 흑백으로 바꿔요."),
     MOTION("동작 센서", "중력 센서로 자세를 측정해요."),
-    BATTERY("배터리 제한 없음", "Posture to Sleep 앱 > 제한 없음 체크해주세요")
+    BATTERY("배터리 제한 없음", "배터리 > 제한 없음 체크해주세요")
 }
 
 enum class PermissionState(val label: String) {

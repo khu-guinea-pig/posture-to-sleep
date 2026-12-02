@@ -100,13 +100,15 @@ object PermissionRules {
 
 /**
  * 일반 경로의 권한 상태·요청. main Manifest에 선언된 권한만 요청하고 Manifest는 바꾸지 않는다.
- * - 위치: 정확한 위치 → 백그라운드 위치 순으로 요청(지오펜스 조건).
+ * - 위치: 정확한 위치 → 백그라운드 위치 순으로 요청(지오펜스 조건). 정확한 위치를 허용하면 설정을 다시 누르지 않아도
+ *   이어서 백그라운드 위치를 요청한다([onPermissionResult]). 시스템 창에는 '항상 허용'이 없어서다.
  * - 알림: Android 13 이상 `POST_NOTIFICATIONS`를 요청한다. 상태는 main 확인 알림과 같은 기준
  *   ([ConfirmationNotifier.canNotify]: 앱 알림 허용 + "개입 확인" 채널 켜짐)으로 보여 주고, 권한은 있는데 알림이 꺼져 있으면
  *   앱 알림 설정 화면을 연다. 권한이 없으면 main이 알림을 조용히 건너뛴다(PR #22).
  * - 다른 앱 위 표시: 시스템 설정 화면("다른 앱 위에 표시")을 연다. 돌아오면 상태를 다시 그린다.
  * - 흑백: 앱이 요청할 수 없다(연구자가 PC로 부여). 상태만 보여 준다.
- * - 배터리: 배터리 최적화 설정 화면을 연다. 바로 묻는 창(`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`)은 쓰지 않는다.
+ * - 배터리: 이 앱의 앱 정보 화면을 연다(앱 배터리 화면을 바로 여는 공개 방법은 없다). 바로 묻는 창
+ *   (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`)은 쓰지 않는다.
  * - 집 위치: "현재 위치를 집으로" 또는 "주소로 찾기"([HomeAddressSearch])로 고른 좌표를 main
  *   `LocalSettings.homeLocation`(반경 100m)에 저장하고 main 지오펜스를 다시 맞춘다. 저장한 뒤에도 바꿀 수 있다.
  *   좌표는 기기 안에만 두고 화면·로그에 남기지 않는다.
@@ -132,6 +134,18 @@ class AndroidPermissions(
     /** 권한 창에서 돌아왔을 때·화면이 다시 보일 때 부른다. */
     fun notifyChanged() {
         listener?.invoke()
+    }
+
+    /** 시스템 권한 창의 결과. 정확한 위치를 받았으면 이어서 '항상 허용'을 요청한다. */
+    fun onPermissionResult(requestCode: Int) {
+        if (requestCode == REQ_LOCATION &&
+            PermissionRules.nextLocationStep(
+                granted(Manifest.permission.ACCESS_FINE_LOCATION), granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            ) == PermissionRules.LocationStep.BACKGROUND
+        ) {
+            requestLocation()
+        }
+        notifyChanged()
     }
 
     /** Activity가 끝날 때 진행 중인 위치 측정을 멈춘다. */
@@ -168,8 +182,10 @@ class AndroidPermissions(
     )
 
     private fun openBatterySettings(): Boolean {
-        toast("Posture to Sleep 앱을 찾아 '제한 없음'을 체크해주세요")
-        activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        toast("'배터리'를 눌러 '제한 없음'을 체크해주세요")
+        activity.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null))
+        )
         return true
     }
 
@@ -205,7 +221,7 @@ class AndroidPermissions(
                 extra = arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION)
             )
             PermissionRules.LocationStep.BACKGROUND -> {
-                toast("다음 화면에서 위치 권한을 '항상 허용'으로 바꿔 주세요.")
+                toast("'항상 허용'을 선택해주세요")
                 requestRuntime(Manifest.permission.ACCESS_BACKGROUND_LOCATION, REQ_BACKGROUND_LOCATION)
             }
             PermissionRules.LocationStep.DONE -> false
