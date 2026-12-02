@@ -10,8 +10,17 @@ import org.junit.Test
 class PermissionRulesTest {
     private val none = Facts(
         fineLocation = false, backgroundLocation = false, notifications = false, homeSaved = false,
-        overlayDeclared = false, overlayGranted = false, secureSettingsDeclared = false, secureSettingsGranted = false, gravitySensor = true
+        overlayDeclared = false, overlayGranted = false, secureSettingsDeclared = false, secureSettingsGranted = false, gravitySensor = true,
+        batteryUnrestricted = false
     )
+
+    private val ready = Facts(
+        fineLocation = true, backgroundLocation = true, notifications = true, homeSaved = true,
+        overlayDeclared = true, overlayGranted = true, secureSettingsDeclared = true, secureSettingsGranted = true, gravitySensor = true,
+        batteryUnrestricted = true
+    )
+
+    private fun missing(f: Facts) = PermissionRules.missingForRegistration { PermissionRules.status(it, f) }
 
     private fun status(item: PermissionItem, f: Facts = none) = PermissionRules.status(item, f)
 
@@ -52,6 +61,29 @@ class PermissionRulesTest {
     fun notificationsFollowGrant() {
         assertEquals(PermissionState.NEEDED, status(PermissionItem.NOTIFICATIONS))
         assertEquals(PermissionState.GRANTED, status(PermissionItem.NOTIFICATIONS, none.copy(notifications = true)))
+    }
+
+    @Test
+    fun batteryFollowsOptimizationExemption() {
+        assertEquals(PermissionState.NEEDED, status(PermissionItem.BATTERY))
+        assertEquals(PermissionState.GRANTED, status(PermissionItem.BATTERY, none.copy(batteryUnrestricted = true)))
+    }
+
+    @Test
+    fun registrationNeedsEveryRequiredItem() {
+        assertEquals(emptyList<PermissionItem>(), missing(ready))
+        assertEquals(listOf(PermissionItem.LOCATION), missing(ready.copy(backgroundLocation = false))) // 앱 사용 중에만 허용
+        assertEquals(listOf(PermissionItem.LOCATION), missing(ready.copy(fineLocation = false))) // 대략적인 위치만
+        assertEquals(listOf(PermissionItem.HOME_LOCATION), missing(ready.copy(homeSaved = false)))
+        assertEquals(listOf(PermissionItem.NOTIFICATIONS), missing(ready.copy(notifications = false)))
+        assertEquals(listOf(PermissionItem.OVERLAY), missing(ready.copy(overlayGranted = false)))
+        assertEquals(listOf(PermissionItem.GRAYSCALE), missing(ready.copy(secureSettingsGranted = false)))
+        assertEquals(listOf(PermissionItem.BATTERY), missing(ready.copy(batteryUnrestricted = false)))
+    }
+
+    @Test
+    fun registrationDoesNotNeedMotionSensor() {
+        assertEquals(emptyList<PermissionItem>(), missing(ready.copy(gravitySensor = false)))
     }
 
     @Test

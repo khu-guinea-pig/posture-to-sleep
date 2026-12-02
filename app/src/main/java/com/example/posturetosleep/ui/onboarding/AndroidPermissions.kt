@@ -10,6 +10,7 @@ import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
@@ -43,8 +44,24 @@ object PermissionRules {
         val overlayGranted: Boolean,
         val secureSettingsDeclared: Boolean,
         val secureSettingsGranted: Boolean,
-        val gravitySensor: Boolean
+        val gravitySensor: Boolean,
+        /** 배터리 최적화 예외인지(`PowerManager.isIgnoringBatteryOptimizations`). */
+        val batteryUnrestricted: Boolean
     )
+
+    /** 등록 전에 모두 [PermissionState.GRANTED]여야 하는 항목. 동작 센서는 가속도계로 대신할 수 있어 넣지 않는다. */
+    val REQUIRED_FOR_REGISTRATION = listOf(
+        PermissionItem.LOCATION,
+        PermissionItem.HOME_LOCATION,
+        PermissionItem.NOTIFICATIONS,
+        PermissionItem.OVERLAY,
+        PermissionItem.GRAYSCALE,
+        PermissionItem.BATTERY
+    )
+
+    /** 등록하려면 더 갖춰야 하는 항목. 비어 있으면 등록할 수 있다. */
+    fun missingForRegistration(statusOf: (PermissionItem) -> PermissionState): List<PermissionItem> =
+        REQUIRED_FOR_REGISTRATION.filter { statusOf(it) != PermissionState.GRANTED }
 
     fun status(item: PermissionItem, f: Facts): PermissionState = when (item) {
         // main 지오펜스는 정확한 위치와 백그라운드 위치가 모두 있어야 등록된다(HomeGeofenceRules.availability).
@@ -62,6 +79,7 @@ object PermissionRules {
             else -> PermissionState.RESEARCHER_GRANT
         }
         PermissionItem.MOTION -> if (f.gravitySensor) PermissionState.GRANTED else PermissionState.UNAVAILABLE
+        PermissionItem.BATTERY -> if (f.batteryUnrestricted) PermissionState.GRANTED else PermissionState.NEEDED
     }
 
     enum class LocationStep { FOREGROUND, BACKGROUND, DONE }
@@ -88,6 +106,7 @@ object PermissionRules {
  *   앱 알림 설정 화면을 연다. 권한이 없으면 main이 알림을 조용히 건너뛴다(PR #22).
  * - 다른 앱 위 표시: 시스템 설정 화면("다른 앱 위에 표시")을 연다. 돌아오면 상태를 다시 그린다.
  * - 흑백: 앱이 요청할 수 없다(연구자가 PC로 부여). 상태만 보여 준다.
+ * - 배터리: 배터리 최적화 설정 화면을 연다. 바로 묻는 창(`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`)은 쓰지 않는다.
  * - 집 위치: "현재 위치를 집으로" 또는 "주소로 찾기"([HomeAddressSearch])로 고른 좌표를 main
  *   `LocalSettings.homeLocation`(반경 100m)에 저장하고 main 지오펜스를 다시 맞춘다. 저장한 뒤에도 바꿀 수 있다.
  *   좌표는 기기 안에만 두고 화면·로그에 남기지 않는다.
@@ -128,6 +147,7 @@ class AndroidPermissions(
         PermissionItem.NOTIFICATIONS -> requestNotifications()
         PermissionItem.HOME_LOCATION -> chooseHomeMethod()
         PermissionItem.OVERLAY -> openOverlaySettings()
+        PermissionItem.BATTERY -> openBatterySettings()
         else -> false
     }
 
@@ -143,8 +163,15 @@ class AndroidPermissions(
         // 중력 센서가 없으면 가속도계로 대신한다(SensorHub).
         gravitySensor = app.getSystemService(SensorManager::class.java)?.let {
             it.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: it.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        } != null
+        } != null,
+        batteryUnrestricted = app.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(app.packageName) == true
     )
+
+    private fun openBatterySettings(): Boolean {
+        toast("목록에서 이 앱을 찾아 배터리 최적화를 꺼 주세요.")
+        activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        return true
+    }
 
     private fun openOverlaySettings(): Boolean {
         if (Manifest.permission.SYSTEM_ALERT_WINDOW !in declared) return false
