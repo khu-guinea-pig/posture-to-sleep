@@ -30,7 +30,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 
 /**
- * 자세 후보 준비 안내(B). 7일 측정·분석이 끝나 서버 단계가 INTERVENING이 됐는데 참여자가 아직 직접 고른 자세가 없으면
+ * 자세 후보 준비 안내(B). 측정·분석이 끝나 서버 단계가 INTERVENING이 됐는데 참여자가 아직 직접 고른 자세가 없으면
  * "자세 후보가 준비됐어요" 알림을 한 번 보낸다. 누르면 후보 목록으로 간다.
  *
  * - 판단은 서버 단계(`getExperiment`)와 서버의 확정 선택(`selected_candidate_id`, 직접 선택은 RPC를 거치므로 서버에 남는다)으로 한다.
@@ -91,7 +91,7 @@ object CandidateReadyNotifier {
         val notification = android.app.Notification.Builder(app, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("자세 후보가 준비됐어요")
-            .setContentText("7일 동안의 자세를 분석했어요. 목표 자세를 골라 주세요.")
+            .setContentText("측정한 자세를 분석했어요. 목표 자세를 골라 주세요.")
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()

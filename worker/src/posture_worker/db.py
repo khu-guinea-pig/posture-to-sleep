@@ -4,6 +4,7 @@ PostgREST를 거치지 않고 psycopg로 직접 연결한다(docs/data-contract.
 RPC 시그니처의 기준은 supabase/migrations/20261128072336_analysis_lifecycle_rpcs.sql이다.
 """
 
+from datetime import timedelta
 from uuid import UUID
 
 import numpy as np
@@ -14,6 +15,8 @@ from posture_worker.clustering import Candidate, Schedule
 
 FETCH_ROWS = 10_000
 MAX_ATTEMPTS = 3
+# 측정 종료 직전 이 구간(목·금·토 밤)의 샘플만 군집화한다. 시작 요일과 무관하게 참여자마다 같은 세 밤을 쓴다.
+ANALYSIS_WINDOW = timedelta(hours=72)
 
 
 def connect(dsn: str) -> psycopg.Connection:
@@ -66,7 +69,11 @@ def start_analysis(conn: psycopg.Connection, participant_id: str) -> UUID | None
 
 
 def load_samples(conn: psycopg.Connection, participant_id: str) -> tuple[np.ndarray, np.ndarray]:
-    """참여자의 측정 샘플 중 침대 안 샘플을 numpy 배열로 읽는다.
+    """참여자의 분석 구간 측정 샘플 중 침대 안 샘플을 numpy 배열로 읽는다.
+
+    분석 구간은 `[measurement_ended_at - ANALYSIS_WINDOW, measurement_ended_at)`다. 종료 시각은
+    MEASUREMENT_UPLOAD_COMPLETED 이벤트 payload에서 읽는다(앱이 일요일 12:00 KST로 정한다). 이벤트가 없거나
+    payload에 종료 시각이 없으면 빈 배열을 돌려준다.
 
     Returns:
         (occurred_at, gravity)
@@ -81,15 +88,25 @@ def load_samples(conn: psycopg.Connection, participant_id: str) -> tuple[np.ndar
     with conn.transaction(), conn.cursor(name="load_samples") as cur:
         cur.execute(
             """
-            select (extract(epoch from occurred_at) * 1000)::bigint,
-                   gravity_x, gravity_y, gravity_z
-              from public.sensor_samples
-             where participant_id = %s
-               and collection_phase = 'MEASURING'
-               and bed_state = 'IN_BED'
-             order by occurred_at
+            with measurement as (
+                select (e.payload ->> 'measurement_ended_at')::timestamptz as ended_at
+                  from public.intervention_events e
+                 where e.participant_id = %(pid)s
+                   and e.event_type = 'MEASUREMENT_UPLOAD_COMPLETED'
+                 order by e.occurred_at desc
+                 limit 1
+            )
+            select (extract(epoch from s.occurred_at) * 1000)::bigint,
+                   s.gravity_x, s.gravity_y, s.gravity_z
+              from public.sensor_samples s, measurement m
+             where s.participant_id = %(pid)s
+               and s.collection_phase = 'MEASURING'
+               and s.bed_state = 'IN_BED'
+               and s.occurred_at >= m.ended_at - %(window)s
+               and s.occurred_at < m.ended_at
+             order by s.occurred_at
             """,
-            (participant_id,),
+            {"pid": participant_id, "window": ANALYSIS_WINDOW},
         )
         while rows := cur.fetchmany(FETCH_ROWS):
             a = np.asarray(rows, dtype=np.float64)

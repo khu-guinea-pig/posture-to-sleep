@@ -12,6 +12,7 @@ from uuid import uuid4
 import numpy as np
 import psycopg
 import pytest
+from psycopg.types.json import Jsonb
 
 from posture_worker import db
 from posture_worker.clustering import Candidate, Schedule
@@ -38,9 +39,11 @@ def add_participant(c, pid, phase="MEASURING"):
               "values (%s, '23:00', '07:00', %s)", (pid, phase))
 
 
-def add_upload_completed(c, pid):
-    c.execute("insert into public.intervention_events (event_id, participant_id, event_type, occurred_at) "
-              "values (%s, %s, 'MEASUREMENT_UPLOAD_COMPLETED', now())", (uuid4(), pid))
+def add_upload_completed(c, pid, ended_at="2026-11-22T03:00:00Z"):
+    """ended_at 기본값은 일 12:00 KST. 분석 구간은 그 직전 72시간(목 12:00 KST부터)이다."""
+    c.execute("insert into public.intervention_events (event_id, participant_id, event_type, occurred_at, payload) "
+              "values (%s, %s, 'MEASUREMENT_UPLOAD_COMPLETED', now(), %s)",
+              (uuid4(), pid, Jsonb({"measurement_started_at": "2026-11-17T00:00:00Z", "measurement_ended_at": ended_at})))
 
 
 def add_sample(c, pid, at, g, bed="IN_BED", phase="MEASURING"):
@@ -67,7 +70,7 @@ def test_find_targets(conn):
 
 
 def test_load_samples_filters_and_orders(conn):
-    add_participant(conn, "p")
+    add_participant(conn, "p"); add_upload_completed(conn, "p")
     add_sample(conn, "p", "2026-11-20T14:00:02Z", (0, 0, 9.8))
     add_sample(conn, "p", "2026-11-20T23:00:01+09:00", (1, 2, 3))   # = 14:00:01Z, 먼저 와야 함
     add_sample(conn, "p", "2026-11-20T14:00:03Z", (9, 9, 9), bed="OUT_OF_BED")
@@ -81,9 +84,26 @@ def test_load_samples_filters_and_orders(conn):
     assert len(t) == 0 and g.shape == (0, 3)
 
 
+def test_load_samples_only_within_72_hours_before_measurement_end(conn):
+    add_participant(conn, "p"); add_upload_completed(conn, "p", ended_at="2026-11-22T12:00:00+09:00")
+    add_sample(conn, "p", "2026-11-19T11:59:59.999+09:00", (1, 0, 0))  # 구간 시작 직전(수요일 밤 쪽)
+    add_sample(conn, "p", "2026-11-19T12:00:00+09:00", (2, 0, 0))      # 구간 시작 = 종료 - 72시간
+    add_sample(conn, "p", "2026-11-22T11:59:59.999+09:00", (3, 0, 0))
+    add_sample(conn, "p", "2026-11-22T12:00:00+09:00", (4, 0, 0))      # 종료 시각은 뺀다
+    _, g = db.load_samples(conn, "p")
+    assert list(g[:, 0]) == [2, 3]
+
+
+def test_load_samples_without_upload_event_is_empty(conn):
+    add_participant(conn, "p")
+    add_sample(conn, "p", "2026-11-20T14:00:00Z", (0, 0, 9.8))
+    t, g = db.load_samples(conn, "p")
+    assert len(t) == 0 and g.shape == (0, 3)
+
+
 def test_load_samples_streams_more_than_one_batch(conn, monkeypatch):
     monkeypatch.setattr(db, "FETCH_ROWS", 3)
-    add_participant(conn, "p")
+    add_participant(conn, "p"); add_upload_completed(conn, "p")
     for i in range(7):
         add_sample(conn, "p", f"2026-11-20T14:00:{i:02d}Z", (i, 0, 0))
     _, g = db.load_samples(conn, "p")
