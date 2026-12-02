@@ -43,8 +43,8 @@
 - Supabase 테이블·적재 API·멱등성 처리 및 Android A용 계약 제공. A가 SyncWorker로 하루 최소 1회·배치 100개 전송과 네트워크 복구 재시도를 구현하도록 연동한다. 집 좌표·실제 GPS 위치는 업로드 스키마에서 제외
 - C는 A에게 Supabase Data API 적재의 최대 100건 배치 요청 예시와 성공·중복·충돌·일반 오류 예시를 제공한다.
 - Raspberry Pi에 단일 Python 분석 워커를 배포하고 cron에서 flock으로 중복 실행 방지. 참여자별 순차 처리
-- 7일 측정 중 관측된 스마트폰 사용 자세 데이터를 전처리·군집화해 목표 자세 후보와 대표 벡터를 저장한다.
-- Supabase 실험 단계 관리. Android가 7일 측정 샘플 적재를 끝낸 후 보낸 MEASUREMENT\_UPLOAD\_COMPLETED 이벤트를 확인하고 분석하며, 후보 1개 이상 저장에 성공하면 INTERVENING으로 전환
+- 측정 종료 직전 72시간(목·금·토 밤)에 관측된 스마트폰 사용 자세 데이터를 전처리·군집화해 목표 자세 후보와 대표 벡터를 저장한다.
+- Supabase 실험 단계 관리. Android가 측정 기간 샘플 적재를 끝낸 후 보낸 MEASUREMENT\_UPLOAD\_COMPLETED 이벤트를 확인하고 분석하며, 후보 1개 이상 저장에 성공하면 INTERVENING으로 전환
 - 분석 시작 전 시도 횟수를 기록하고, 워커 재실행 시 잔존 ANALYZING을 재처리한다. 최초 포함 3회까지만 시도하며, 3회 도달 후에는 FAILED 유지·연구자 수동 확인
 - 자세 후보 저장과 INTERVENING 단계 변경은 Supabase PostgreSQL 함수(RPC)로 하나의 DB 트랜잭션에서 처리한다. 별도 API 두 번 호출로 수행하지 않는다.
 - 참여자별 후보 소유권 검증과 세션 연결·최초 적재 시각 보존을 구현한다. 세부 타입·제약은 SQL 마이그레이션을 따른다.
@@ -65,5 +65,5 @@ Android 내부 타입·명령은 [AppContract.kt](../app/src/main/java/com/examp
 1. **공통 준비:** 개발 환경, 모듈 경계, 데이터·인터페이스 계약에 맞춘 Mock 준비
 2. **병렬 구현:** A는 센서·세션 상태 및 서버 단계 조회, B는 UI·개입, C는 DB·분석과 서버 단계 전환을 각각 구현
 3. **최소 동작 흐름 통합:** 센서 샘플 → 트리거 → 화면 개입 → 이벤트 기록 → Supabase 업로드
-4. **분석 연계:** 7일 측정 완료 → 모든 측정 샘플 업로드 성공 → MEASUREMENT\_UPLOAD\_COMPLETED 전송 → 단일 Raspberry Pi 워커 군집화 → Supabase RPC로 후보 저장·INTERVENING 단계 원자적 변경 → 앱에서 단계·후보 조회 및 선택 저장
+4. **분석 연계:** 측정 완료(일요일 12:00 KST) → 모든 측정 샘플 업로드 성공 → MEASUREMENT\_UPLOAD\_COMPLETED 전송 → 단일 Raspberry Pi 워커 군집화 → Supabase RPC로 후보 저장·INTERVENING 단계 원자적 변경 → 앱에서 단계·후보 조회 및 선택 저장
 5. **실기기 검증:** 백그라운드 제약, 데이터 누락, 화면 효과, 일시정지·취소, 재시도 확인

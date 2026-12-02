@@ -197,7 +197,7 @@ class SyncEngine(
         val current = settings()
         val participantId = current.participantId ?: return
         val started = current.measurementStartedAt?.let { runCatching { UtcTime.parse(it) }.getOrNull() }
-        // 측정 기간(시작 + 7일) 이전에 기록된 MEASURING 샘플만 본다. 시작 시각을 모르면 판정이 NO_START_TIME으로 끝난다.
+        // 측정 기간(시작 ~ 종료) 안에 기록된 MEASURING 샘플만 본다. 시작 시각을 모르면 판정이 NO_START_TIME으로 끝난다.
         val periodEndUtc = started?.let { UtcTime.format(MeasurementCompletion.endOf(it)) }
         val measuringPending = periodEndUtc
             ?.let { store.countSamplesBefore(participantId, SyncStatus.PENDING, CollectionPhase.MEASURING, it) } ?: 0

@@ -10,10 +10,12 @@ from datetime import date, time
 import numpy as np
 from sklearn.cluster import HDBSCAN
 
-ANALYSIS_VERSION = "0.3.0"
+ANALYSIS_VERSION = "0.5.0"
 """analysis_attempts·posture_candidates에 기록할 분석 버전. 알고리즘이나 파라미터를 바꾸면 올린다.
 0.2.0: 샘플 중력이 화면 내용 축(display_rotation 기준)으로 저장되기 시작한 뒤의 분석. 알고리즘은 0.1.0과 같다.
-0.3.0: 입면 시점을 밤의 마지막 샘플 대신 가장 긴 무사용 구간 직전 샘플로 잡는다(기상 전 아침 사용 제외)."""
+0.3.0: 입면 시점을 밤의 마지막 샘플 대신 가장 긴 무사용 구간 직전 샘플로 잡는다(기상 전 아침 사용 제외).
+0.4.0: 밤을 현재 일정 하나가 아니라 샘플 시각에 유효했던 일정(participant_schedule_history)으로 나눈다.
+0.5.0: 측정 종료(일 12:00 KST) 직전 72시간(목·금·토 밤)의 샘플만 쓴다(db.load_samples). 알고리즘은 0.4.0과 같다."""
 
 DOWNSAMPLE_SEC = 10
 PRE_BEDTIME_SEC = 30 * 60
@@ -37,6 +39,15 @@ class Candidate:
     representative_gravity_z: float
     frequency: int
     last_observed_on: date
+
+
+@dataclass(frozen=True)
+class Schedule:
+    """effective_from(UTC datetime64)부터 유효한 수면 일정. 첫 일정은 그 이전 샘플에도 쓴다."""
+
+    effective_from: np.datetime64
+    target_bedtime: time
+    wake_time: time
 
 
 def _downsample(occurred_at: np.ndarray, gravity: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -90,36 +101,66 @@ def _onset(times: np.ndarray, night_end: np.datetime64) -> np.datetime64:
     return times[np.argmax(gaps)]
 
 
+def _crosses_midnight(s: Schedule) -> bool:
+    return (_seconds_of_day(s.target_bedtime) - PRE_BEDTIME_SEC) % 86400 >= _seconds_of_day(s.wake_time)
+
+
+def _schedule_index(t_utc: np.ndarray, schedules: list[Schedule]) -> np.ndarray:
+    """각 점의 시각에 유효했던 일정의 번호. schedules는 effective_from 오름차순이다."""
+    starts = np.array([s.effective_from for s in schedules], dtype="datetime64[s]")
+    return np.clip(np.searchsorted(starts, t_utc, side="right") - 1, 0, None)
+
+
+def _wake_dates(t_utc: np.ndarray, schedules: list[Schedule], which: np.ndarray) -> np.ndarray:
+    """각 점이 속한 밤의 기상 날짜(datetime64[D]). 구간 밖이면 NaT.
+
+    밤을 시작 날짜 대신 기상 날짜로 묶는다. 일정이 바뀌면 서로 다른 두 밤이 같은 날 시작할 수 있고(01:00 취침 →
+    같은 날 낮에 23:00으로 변경), 구간 도중에 바뀐 한 밤이 다른 날 시작한 것처럼 갈라질 수 있어서다.
+    일정이 하나면 시작 날짜와 일대일이라 결과가 같다.
+    """
+    out = np.full(len(t_utc), np.datetime64("NaT", "D"), dtype="datetime64[D]")
+    for i, s in enumerate(schedules):
+        m = which == i
+        out[m] = _assign_nights(t_utc[m], s.target_bedtime, s.wake_time) + np.timedelta64(int(_crosses_midnight(s)), "D")
+    return out
+
+
 def _end_postures(
-    t: np.ndarray, labels: np.ndarray, night: np.ndarray, target_bedtime: time, wake_time: time
-) -> dict[date, int]:
-    """밤 날짜 → 입면 자세 군집. 입면 시점까지 5분이 전부 노이즈인 밤은 빠진다."""
+    t: np.ndarray, labels: np.ndarray, schedules: list[Schedule], which: np.ndarray
+) -> dict[date, tuple[int, date]]:
+    """밤의 기상 날짜 → (입면 자세 군집, 밤 날짜). 입면 시점까지 5분이 전부 노이즈인 밤은 빠진다.
+
+    밤 날짜(구간이 시작한 날짜)와 기상 시각은 그 밤의 마지막 점에 유효했던 일정으로 정한다. t는 시간순이다.
+    """
+    wake_date = _wake_dates(t, schedules, which)
     picks = {}
-    for n in np.unique(night[~np.isnat(night)]):
-        idx = np.flatnonzero(night == n)
-        onset = _onset(t[idx], _night_end(n, target_bedtime, wake_time))
+    for d in np.unique(wake_date[~np.isnat(wake_date)]):
+        idx = np.flatnonzero(wake_date == d)
+        s = schedules[which[idx[-1]]]
+        night = d - np.timedelta64(int(_crosses_midnight(s)), "D")
+        onset = _onset(t[idx], _night_end(night, s.target_bedtime, s.wake_time))
         near = (t[idx] > onset - np.timedelta64(END_WINDOW_SEC, "s")) & (t[idx] <= onset)
         w = idx[near & (labels[idx] >= 0)]
         if len(w) == 0:
             continue
         cs, counts = np.unique(labels[w], return_counts=True)
         top = cs[counts == counts.max()]
-        picks[n.item()] = int(max(top, key=lambda c: t[w][labels[w] == c].max()))  # 동점이면 더 늦게 나타난 군집
+        k = int(max(top, key=lambda c: t[w][labels[w] == c].max()))  # 동점이면 더 늦게 나타난 군집
+        picks[d.item()] = (k, night.item())
     return picks
 
 
 def cluster(
     occurred_at: np.ndarray,
     gravity: np.ndarray,
-    target_bedtime: time,
-    wake_time: time,
+    schedules: list[Schedule],
 ) -> list[Candidate]:
     """중력 벡터를 군집화해 자세 후보 목록을 반환한다.
 
     Args:
         occurred_at: shape (n,) UTC 기준 datetime64 배열(시간대 정보 없음)
         gravity: shape (n, 3) 배열. 단위(m/s², g)는 정규화하므로 무관하다.
-        target_bedtime, wake_time: 참여자 설정 시각. 밤 단위를 나누는 데 쓴다.
+        schedules: 참여자의 수면 일정 이력(effective_from 오름차순, 1개 이상). 밤 단위를 나누는 데 쓴다.
 
     Returns:
         frequency, last_observed_on 내림차순으로 정렬한 후보 목록.
@@ -134,8 +175,9 @@ def cluster(
         2. 군집화: 다운샘플한 전체 점을 `sklearn.cluster.HDBSCAN`으로 한 번에
            군집화한다 (min_cluster_size = 점 개수의 5%, min_samples = 10).
         3. 밤 나누기: Asia/Seoul 시각 기준 목표 취침 30분 전 ~ 기상 시각을 하나의
-           밤으로 보고 구간이 시작한 날짜를 그 밤의 날짜로 쓴다. 구간 밖 샘플은
-           군집화에는 쓰지만 어느 밤에도 넣지 않는다.
+           밤으로 보고 구간이 시작한 날짜를 그 밤의 날짜로 쓴다. 각 샘플에는 그 시각에
+           유효했던 일정을 쓰고(앱도 그 일정으로 샘플을 걸러 저장했다), 같은 날 기상하는
+           샘플을 한 밤으로 묶는다. 구간 밖 샘플은 군집화에는 쓰지만 어느 밤에도 넣지 않는다.
         4. 입면 시점: 각 밤에서 가장 긴 무사용 구간(샘플 사이 공백, 마지막 샘플부터
            기상 시각까지 포함) 바로 앞의 샘플 시각. 기상 전 아침 사용을 거른다.
         5. 입면 자세: 입면 시점까지 5분 안에서 노이즈(-1)를 뺀 최빈 군집.
@@ -153,11 +195,11 @@ def cluster(
         min_samples=MIN_SAMPLES,
         copy=True,
     ).fit_predict(X)
-    picks = _end_postures(t, labels, _assign_nights(t, target_bedtime, wake_time), target_bedtime, wake_time)
+    picks = _end_postures(t, labels, schedules, _schedule_index(t, schedules))
     out = []
-    for c in set(picks.values()):
+    for c in {k for k, _ in picks.values()}:
         v = X[labels == c].mean(0)
         v /= np.linalg.norm(v)
-        days = [d for d, k in picks.items() if k == c]
+        days = [night for k, night in picks.values() if k == c]
         out.append(Candidate(float(v[0]), float(v[1]), float(v[2]), len(days), max(days)))
     return sorted(out, key=lambda c: (c.frequency, c.last_observed_on), reverse=True)

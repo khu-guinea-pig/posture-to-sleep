@@ -9,7 +9,6 @@ import com.example.posturetosleep.data.local.UtcTime
 import com.example.posturetosleep.data.sync.MeasurementCompletion.Decision
 import com.example.posturetosleep.data.sync.MeasurementCompletion.Input
 import com.example.posturetosleep.data.sync.SyncEngine.Companion.toUpload
-import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -20,8 +19,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MeasurementCompletionTest {
-    private val started = Instant.parse("2026-11-20T00:00:00Z")
-    private val ended = started.plus(Duration.ofDays(7))
+    private val started = Instant.parse("2026-11-20T00:00:00Z") // 금 09:00 KST
+    private val ended = Instant.parse("2026-11-22T03:00:00Z") // 일 12:00 KST
 
     private fun input(
         start: Instant? = started,
@@ -32,9 +31,9 @@ class MeasurementCompletionTest {
 
     // ---- 순수 판정 ----
 
-    @Test fun createsExactlyAtFiveDays() = assertEquals(Decision.CREATE, MeasurementCompletion.decide(input()))
+    @Test fun createsExactlyAtMeasurementEnd() = assertEquals(Decision.CREATE, MeasurementCompletion.decide(input()))
 
-    @Test fun tooEarlyJustBeforeFiveDays() =
+    @Test fun tooEarlyJustBeforeMeasurementEnd() =
         assertEquals(Decision.TOO_EARLY, MeasurementCompletion.decide(input(now = ended.minusMillis(1))))
 
     @Test fun noStartTime() = assertEquals(Decision.NO_START_TIME, MeasurementCompletion.decide(input(start = null)))
@@ -42,6 +41,25 @@ class MeasurementCompletionTest {
     @Test fun pendingBlocks() = assertEquals(Decision.PENDING_REMAINS, MeasurementCompletion.decide(input(pending = 1)))
 
     @Test fun alreadyCreated() = assertEquals(Decision.ALREADY_CREATED, MeasurementCompletion.decide(input(already = true)))
+
+    @Test
+    fun tuesdayWednesdayThursdayStartsAllEndOnTheSameSundayNoon() {
+        val sundayNoon = Instant.parse("2026-12-06T03:00:00Z") // 12-06(일) 12:00 KST
+        for (start in listOf(
+            "2026-12-01T00:00:00Z", // 화 09:00 KST
+            "2026-12-02T14:59:59Z", // 수 23:59:59 KST
+            "2026-12-02T15:00:00Z"  // 목 00:00 KST
+        )) assertEquals(start, sundayNoon, MeasurementCompletion.endOf(Instant.parse(start)))
+    }
+
+    @Test
+    fun usesTheKoreanDateNotTheUtcDate() =
+        // UTC로는 토 23:00이지만 한국 날짜로는 일 08:00이므로 다음 주 일요일이 끝이다
+        assertEquals(Instant.parse("2026-12-13T03:00:00Z"), MeasurementCompletion.endOf(Instant.parse("2026-12-05T23:00:00Z")))
+
+    @Test
+    fun aSundayStartEndsTheFollowingSunday() =
+        assertEquals(Instant.parse("2026-12-13T03:00:00Z"), MeasurementCompletion.endOf(Instant.parse("2026-12-06T01:00:00Z")))
 
     // ---- 엔진 연결 ----
 
@@ -66,13 +84,13 @@ class MeasurementCompletionTest {
         val payload = Json.parseToJsonElement(event.payloadJson).jsonObject
         assertEquals(setOf("measurement_started_at", "measurement_ended_at"), payload.keys)
         assertEquals("2026-11-20T00:00:00.000Z", payload.getValue("measurement_started_at").jsonPrimitive.content)
-        assertEquals("2026-11-27T00:00:00.000Z", payload.getValue("measurement_ended_at").jsonPrimitive.content)
+        assertEquals("2026-11-22T03:00:00.000Z", payload.getValue("measurement_ended_at").jsonPrimitive.content)
         assertEquals(SyncStatus.SYNCED, event.syncStatus)
         assertTrue(api.serverEvents.containsKey(event.eventId))
     }
 
     @Test
-    fun notCreatedBeforeFiveDays() = runTest {
+    fun notCreatedBeforeMeasurementEnd() = runTest {
         now = ended.minusSeconds(1)
         engine().run()
         assertTrue(completions().isEmpty())

@@ -6,32 +6,38 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import com.example.posturetosleep.data.local.UtcTime
+import com.example.posturetosleep.data.sync.MeasurementCompletion
 import com.example.posturetosleep.ui.design.DesignKit
 import com.example.posturetosleep.ui.design.DesignTokens
 import com.example.posturetosleep.ui.design.DesignTokens.Palette
 import com.example.posturetosleep.ui.nav.AppRoute
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
 /**
- * 실험 일정(측정 7일 + 개입 3일). 측정 시작 시각이 있으면 그 날짜, 없으면 오늘을 첫날로 본다. 순수 로직.
+ * 실험 일정(토요일까지 측정 + 일요일부터 개입 3일). 측정 시작 시각이 있으면 그 날짜, 없으면 오늘을 첫날로 본다.
+ * 개입 첫날은 시작일 다음 첫 일요일로, 측정 종료 규칙([MeasurementCompletion.endOf])과 같다. 순수 로직.
  */
 data class ExperimentSchedule(val start: LocalDate, val fromStartDate: Boolean) {
-    val measureEnd: LocalDate get() = start.plusDays(MEASURE_DAYS - 1L)
-    val interventionStart: LocalDate get() = start.plusDays(MEASURE_DAYS.toLong())
+    val interventionStart: LocalDate get() = start.with(TemporalAdjusters.next(DayOfWeek.SUNDAY))
+    val measureEnd: LocalDate get() = interventionStart.minusDays(1)
     val interventionEnd: LocalDate get() = interventionStart.plusDays(INTERVENTION_DAYS - 1L)
 
+    /** 측정 일수. 시작 요일에 따라 다르다(화요일 시작이면 5일). */
+    val measureDays: Int get() = ChronoUnit.DAYS.between(start, interventionStart).toInt()
+
     /** 첫날부터 마지막 날까지의 날짜. */
-    val days: List<LocalDate> get() = (0 until TOTAL_DAYS).map { start.plusDays(it.toLong()) }
+    val days: List<LocalDate> get() = (0 until measureDays + INTERVENTION_DAYS).map { start.plusDays(it.toLong()) }
 
     fun isMeasuring(day: LocalDate): Boolean = !day.isBefore(start) && !day.isAfter(measureEnd)
 
     companion object {
-        const val MEASURE_DAYS = 7
         const val INTERVENTION_DAYS = 3
-        const val TOTAL_DAYS = MEASURE_DAYS + INTERVENTION_DAYS
 
         /** [measurementStartedAt]은 UTC ISO 문자열(`LocalSettings.measurementStartedAt`). 없거나 읽을 수 없으면 [today]. */
         fun from(measurementStartedAt: String?, zone: ZoneId, today: LocalDate): ExperimentSchedule {
@@ -95,7 +101,7 @@ class ExperimentGuideScreen(
     private fun LinearLayout.process(c: Context) {
         addView(DesignKit.screenTitle(c, "실험 과정", "세 단계로 진행돼요."))
         addView(DesignKit.card(c).apply {
-            addView(stepRow(c, 1, MEASURE_COLOR, "측정", "${ExperimentSchedule.MEASURE_DAYS}일",
+            addView(stepRow(c, 1, MEASURE_COLOR, "측정", "${schedule.measureDays}일",
                 "방해 없이 자세만 측정해요", last = false))
             addView(stepRow(c, 2, Palette.FAINT, "분석", null,
                 "잠들기 직전 자세를 찾아요", last = false))
@@ -173,7 +179,7 @@ class ExperimentGuideScreen(
 
     private fun LinearLayout.schedule(c: Context) {
         addView(DesignKit.screenTitle(c, "실험 일정",
-            "측정 ${ExperimentSchedule.MEASURE_DAYS}일 + 개입 ${ExperimentSchedule.INTERVENTION_DAYS}일"))
+            "측정 ${schedule.measureDays}일 + 개입 ${ExperimentSchedule.INTERVENTION_DAYS}일"))
         addView(ExperimentScheduleCard.create(c, schedule, today), DesignKit.cardParams(c))
         addView(DesignKit.infoNote(c,
             if (schedule.fromStartDate) "측정 시작일을 기준으로 보여 드려요."
@@ -239,14 +245,14 @@ object ExperimentScheduleCard {
         addView(dayStrip(c, schedule, today))
         addView(DesignKit.divider(c), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
             DesignTokens.dp(c, 1f)).apply { topMargin = DesignTokens.dp(c, 16f) })
-        addView(rangeRow(c, "측정", MEASURE_COLOR, schedule.start, schedule.measureEnd, ExperimentSchedule.MEASURE_DAYS))
+        addView(rangeRow(c, "측정", MEASURE_COLOR, schedule.start, schedule.measureEnd, schedule.measureDays))
         addView(rangeRow(c, "개입", INTERVENTION_COLOR, schedule.interventionStart, schedule.interventionEnd,
             ExperimentSchedule.INTERVENTION_DAYS))
     }
 
     fun soft(color: Int) = Color.argb(36, Color.red(color), Color.green(color), Color.blue(color))
 
-    /** 열흘을 한 줄 칸으로. 측정은 파랑, 개입은 보라, 오늘은 칸을 채운다. */
+    /** 실험 기간을 한 줄 칸으로. 측정은 파랑, 개입은 보라, 오늘은 칸을 채운다. */
     private fun dayStrip(c: Context, schedule: ExperimentSchedule, today: LocalDate) = LinearLayout(c).apply {
         orientation = LinearLayout.HORIZONTAL
         for (day in schedule.days) {

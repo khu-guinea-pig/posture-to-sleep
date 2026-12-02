@@ -1,8 +1,11 @@
 package com.example.posturetosleep.ui.onboarding
 
+import com.example.posturetosleep.data.local.UtcTime
+import com.example.posturetosleep.data.sync.MeasurementCompletion
 import com.example.posturetosleep.ui.main.StateCodec
 import com.example.posturetosleep.ui.nav.AppRoute
 import com.example.posturetosleep.ui.settings.BedtimeSettings
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -21,12 +24,31 @@ class ExperimentGuideTest {
         val s = ExperimentSchedule.from("2026-11-30T16:00:00.000Z", seoul, today)
         assertTrue(s.fromStartDate)
         assertEquals(LocalDate.of(2026, 12, 1), s.start)
-        assertEquals(LocalDate.of(2026, 12, 7), s.measureEnd)
-        assertEquals(LocalDate.of(2026, 12, 8), s.interventionStart)
-        assertEquals(LocalDate.of(2026, 12, 10), s.interventionEnd)
-        assertEquals(10, s.days.size)
-        assertTrue(s.isMeasuring(LocalDate.of(2026, 12, 7)))
-        assertFalse(s.isMeasuring(LocalDate.of(2026, 12, 8)))
+        assertEquals(LocalDate.of(2026, 12, 5), s.measureEnd) // 토
+        assertEquals(LocalDate.of(2026, 12, 6), s.interventionStart) // 일
+        assertEquals(LocalDate.of(2026, 12, 8), s.interventionEnd)
+        assertEquals(5, s.measureDays)
+        assertEquals(8, s.days.size)
+        assertTrue(s.isMeasuring(LocalDate.of(2026, 12, 5)))
+        assertFalse(s.isMeasuring(LocalDate.of(2026, 12, 6)))
+    }
+
+    @Test
+    fun everyStartDayEndsMeasurementOnSaturday() {
+        for ((day, measureDays) in listOf(2 to 4, 3 to 3, 6 to 7)) { // 수, 목, 일
+            val s = ExperimentSchedule(LocalDate.of(2026, 12, day), true)
+            assertEquals(measureDays, s.measureDays)
+            assertEquals(DayOfWeek.SATURDAY, s.measureEnd.dayOfWeek)
+        }
+    }
+
+    @Test
+    fun interventionStartsOnTheMeasurementEndDate() {
+        // 앱의 측정 종료(일 12:00 KST)와 안내 화면의 개입 첫날이 같은 날이어야 한다
+        for (raw in listOf("2026-12-01T00:00:00.000Z", "2026-12-02T15:00:00.000Z", "2026-12-05T23:00:00.000Z")) {
+            val s = ExperimentSchedule.from(raw, seoul, today)
+            assertEquals(MeasurementCompletion.endOf(UtcTime.parse(raw)).atZone(seoul).toLocalDate(), s.interventionStart)
+        }
     }
 
     @Test

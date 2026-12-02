@@ -34,7 +34,8 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 ### 3.1 참여자와 실험 시작
 
 - 필수 취침·기상 시각과 로컬 집 위치를 설정한 뒤 ID와 두 시각을 서버에 등록한다. 집 좌표는 전송하지 않는다.
-- 측정 시작 시각은 서버 시각으로 한 번 기록한다. 재호출·앱 재시작·설정 수정으로 바뀌지 않으며, 7일 측정 기간은 이 시각부터 계산한다.
+- 측정 시작 시각은 서버 시각으로 한 번 기록한다. 재호출·앱 재시작·설정 수정으로 바뀌지 않는다. 측정 기간은 이 시각부터 시작일(KST) 다음 첫 일요일 12:00(KST)까지이고, 이 종료 시각이 `measurement_ended_at`이다. 시작 요일이 달라도 모두 토요일 밤까지 측정하고 일요일 밤부터 개입한다.
+- 취침·기상 시각의 등록과 변경은 서버 트리거가 `participant_schedule_history`에 서버 수신 시각과 함께 남긴다. 분석 워커는 샘플마다 그 시각에 유효했던 일정으로 밤을 나눈다. 앱은 `participants`의 현재 일정만 갱신한다.
 
 ### 3.2 센서 샘플
 
@@ -55,7 +56,7 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 
 ## 4. 분석 적재 경계
 
-- `MEASUREMENT_UPLOAD_COMPLETED`는 7일 측정 기간의 모든 선행 샘플 업로드가 확인된 뒤 전송한다. 충돌로 기록된 샘플은 서버에 같은 UUID의 행이 이미 있으므로 기다리지 않는다. 분석 워커는 이 사건이 확인된 참여자를 처리한다.
+- `MEASUREMENT_UPLOAD_COMPLETED`는 측정 기간의 모든 선행 샘플 업로드가 확인된 뒤 전송한다. 충돌로 기록된 샘플은 서버에 같은 UUID의 행이 이미 있으므로 기다리지 않는다. 분석 워커는 이 사건이 확인된 참여자를 처리하고, payload의 `measurement_ended_at` 직전 72시간(목·금·토 밤)의 `MEASURING` 샘플만 군집화한다.
 - 워커는 분석 전에 `start_analysis`로 시도를 기록하고 `ANALYZING`으로 전환한다. 후보를 하나 이상 얻은 경우에만 `complete_analysis`로 후보 저장과 `INTERVENING` 전환을 한 트랜잭션에서 완료하고, 실패·후보 0개는 `fail_analysis`로 시도 마감과 `FAILED` 전환을 함께 처리한다. 성공 후 자동 재분석이나 후보 교체는 하지 않는다. 실패·재시도의 상태 전이는 [시스템 구조와 상태 전이](architecture.md#51-실험-단계-supabase-저장-analysisworker-변경)를 따른다.
 
 ## 5. 이벤트 카탈로그
@@ -77,7 +78,7 @@ SQL이 강제하지 않는 규칙은 Android 또는 분석 워커가 보장한�
 | SESSION\_ENDED | 화면 꺼짐 30분 지속 또는 당일 취소 | `end_reason`: `SCREEN_OFF_30_MIN` / `CANCELLED_TODAY` | 종료 시각은`occurred_at` |
 | POSTURE\_SELECTED | 참여자가 자세 후보 선택 | `candidate_id`: UUID | 서버에 선택 저장 성공 후 기록 |
 | SENSOR\_UNAVAILABLE | 중력 센서 미지원·읽기 실패·권한 철회 | `sensor_type`: `GRAVITY`; `reason`: `UNSUPPORTED` / `READ_ERROR` / `PERMISSION_REVOKED` | 자세 샘플은 만들지 않음. `READ_ERROR`는 센서 리스너 등록에 실패했거나 값이 10초 넘게 오지 않을 때이며, 같은 문제는 저장 조건이 열려 있는 동안 한 번만 기록한다. 중력 센서는 런타임 권한이 필요 없어서 `PERMISSION_REVOKED`는 현재 기록하지 않는다 |
-| MEASUREMENT\_UPLOAD\_COMPLETED | 7일 측정 샘플 업로드가 모두 성공한 시점 | `measurement_started_at`, `measurement_ended_at`: 시각 | 워커 분석 시작 조건 |
+| MEASUREMENT\_UPLOAD\_COMPLETED | 측정 기간 샘플 업로드가 모두 성공한 시점 | `measurement_started_at`, `measurement_ended_at`: 시각 | 워커 분석 시작 조건 |
 | SCREEN\_TURNED\_ON | 스마트폰 화면이 켜질 때. 저장 구간이 시작될 때 이미 켜져 있으면 그 시각에 한 번 | `{}` | 변경 시각은`occurred_at` |
 | SCREEN\_TURNED\_OFF | 스마트폰 화면이 꺼질 때. 저장 구간이 시작될 때 이미 꺼져 있으면 그 시각에 한 번 | `{}` | 변경 시각은`occurred_at` |
 | TIMING\_INTERRUPTED | 재부팅으로 지속 시간 판정 초기화 | `reason`: `DEVICE_REBOOT`; `interrupted_timer_type`: `POSTURE_HOLD` / `SCREEN_OFF` | 중단 시각은`occurred_at` |
