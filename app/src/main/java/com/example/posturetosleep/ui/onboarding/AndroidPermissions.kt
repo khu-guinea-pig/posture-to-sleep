@@ -168,7 +168,7 @@ class AndroidPermissions(
     )
 
     private fun openBatterySettings(): Boolean {
-        toast("목록에서 이 앱을 찾아 배터리 최적화를 꺼 주세요.")
+        toast("Posture to Sleep 앱을 찾아 '제한 없음'을 체크해주세요")
         activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         return true
     }
