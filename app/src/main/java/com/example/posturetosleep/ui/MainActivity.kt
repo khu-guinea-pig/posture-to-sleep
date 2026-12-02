@@ -25,6 +25,7 @@ import com.example.posturetosleep.ui.home.ProfileScreen
 import com.example.posturetosleep.ui.intervention.DevPhoneEffectTest
 import com.example.posturetosleep.ui.intervention.SystemGrayscaleOutput
 import com.example.posturetosleep.ui.intervention.ZoneWindowStore
+import com.example.posturetosleep.ui.session.InterventionRuntime
 import com.example.posturetosleep.ui.intervention.MaskSettingsStore
 import com.example.posturetosleep.ui.main.AppPhase
 import com.example.posturetosleep.ui.main.AppScreens
@@ -43,7 +44,6 @@ import com.example.posturetosleep.ui.onboarding.NotConnectedRegistrar
 import com.example.posturetosleep.ui.onboarding.OnboardingFlow
 import com.example.posturetosleep.ui.onboarding.OnboardingHost
 import com.example.posturetosleep.ui.onboarding.RegistrationStatus
-import com.example.posturetosleep.ui.session.InterventionDriver
 import com.example.posturetosleep.ui.session.InterventionHost
 import com.example.posturetosleep.ui.main.UiStores
 import com.example.posturetosleep.ui.onboarding.OnboardingStore
@@ -132,20 +132,24 @@ class MainActivity : Activity() {
         // 우리가 켠 기록이 없거나 권한이 없으면 아무것도 하지 않는다.
         @Suppress("DEPRECATION")
         // 개발자 모드의 다른 앱 위 시험이 켜져 있으면 그 시험이 흑백을 관리한다(자동 종료 때 되돌림).
-        if (lastNonConfigurationInstance == null && !DevPhoneEffectTest.active) SystemGrayscaleOutput.shared(this).restore()
+        // 12-02: 개입 실행기가 이미 돌고 있으면(수집 서비스가 먼저 띄웠거나 앱 화면을 닫았다 다시 연 경우) 그 실행기가
+        // 흑백을 관리하므로 되돌리지 않는다(되돌리면 개입 중 흑백이 깜빡인다).
+        if (lastNonConfigurationInstance == null && !DevPhoneEffectTest.active && !InterventionRuntime.isRunning) {
+            SystemGrayscaleOutput.shared(this).restore()
+        }
         // [개발자 모드] 판단 윈도우 길이 조절값(디버그 빌드에서만 바꿀 수 있다. 없으면 기본 3초).
         if (allowDevRoutes) ZoneWindowStore.load(this)
         screenFrame = FrameLayout(this)
         val rootFrame = FrameLayout(this).apply {
             addView(screenFrame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
-        // 7단계 3차: 일반 개입 driver는 회전 동안 같은 객체를 다시 쓴다(명령 재발행 없음). 프로세스 종료 시에는 새로 만든다.
-        // source가 Activity를 잡지 않는 프로세스 단일 객체라 driver와 함께 넘겨도 누수가 없다.
-        val driver = retained.interventionDriver
-            ?: InterventionDriver(appInterventionSource).also { retained.interventionDriver = it }
+        // 12-02: 일반 개입은 프로세스 수준 실행기([InterventionRuntime])가 판단하고 휴대폰 전체 효과를 건다. 앱 화면을 닫아도
+        // (뒤로 가기 두 번·최근 앱에서 밀어서 닫기) 개입이 이어진다. 이 층은 실행기의 판단기를 읽어 시트·카드만 그린다.
+        // 판단기가 프로세스에 하나라 화면 회전·화면 재생성에도 같은 객체를 쓴다(명령 재발행 없음).
+        val runtime = InterventionRuntime.get(this)
+        retained.interventionDriver = runtime.driver
         intervention = InterventionHost(this, appInterventionSource, stores.candidates, store, filterTarget = rootFrame,
-            driver = driver, phoneWide = true, keepPhoneEffects = { isChangingConfigurations },
-            mask = { maskStore.load() }) // 개발자 모드에서 고른 가림 방식·값(없으면 기본값)
+            runtime = runtime)
         rootFrame.addView(intervention.layer, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         setContentView(rootFrame)
         screens = AppScreens(this, store, permissions, stores.candidates, retained, routes, legacy, allowDevRoutes,

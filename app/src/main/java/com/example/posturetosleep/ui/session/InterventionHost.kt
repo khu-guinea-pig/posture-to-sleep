@@ -199,7 +199,7 @@ class InterventionHost(
      * 머리 방향이 이어지고 명령(Accept·TargetPostureHeld·StageChanged·Pause·Resume·CancelToday)을 다시 보내지 않는다.
      * driver와 source에는 View·Activity·Context를 넣지 않는다. 없으면 새로 만든다.
      */
-    driver: InterventionDriver = InterventionDriver(source),
+    driver: InterventionDriver? = null,
     /**
      * true면 휴대폰 전체에 효과를 건다(권한이 있으면 다른 앱 위 창·휴대폰 기본 흑백, 없으면 앱 안 미리보기).
      * 일반 개입 층만 true다. 개발자 시험은 앱 안 미리보기만 써서 실제 효과와 겹치지 않는다.
@@ -213,9 +213,14 @@ class InterventionHost(
      * [12-01 시험] 3D 안내 화면을 시계 방향으로 돌릴 90° 단위 횟수(0~3). 가상 자동 회전으로 판정할 때
      * (가상 회전 − 실제 화면 회전)을 넘겨 안내가 사용자 눈 기준으로 바로 보이게 한다. 기본 0(실제 개입).
      */
-    private val guideQuarterTurns: () -> Int = { 0 }
+    private val guideQuarterTurns: () -> Int = { 0 },
+    /**
+     * 12-02: 일반 개입의 프로세스 수준 실행기. 있으면 판단·휴대폰 전체 효과·3D 안내 팝업은 실행기가 하고(앱 화면이 닫혀도 이어짐),
+     * 이 층은 실행기의 판단기를 읽어 확인 시트·개입 화면 카드·앱 안 미리보기만 그린다. 개발자 시험은 null.
+     */
+    private val runtime: InterventionRuntime? = null
 ) {
-    val driver: InterventionDriver = driver
+    val driver: InterventionDriver = runtime?.driver ?: driver ?: InterventionDriver(source)
     /** 붙어 있는 동안만 도는 틱(떨어진 뒤 다시 예약되지 않음, 누수 수정). */
     private val ticker = SafeTicker(TICK_MS)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -232,10 +237,24 @@ class InterventionHost(
     } else {
         InterventionRenderer(InAppGrayscalePreview(filterTarget), overlayView, mask)
     }
-    private val sheet = ConfirmSheet(context, onAccept = { driver.accept() }, onDecline = { driver.decline() })
+    /** 실행기에 넘기는 이 화면의 연결(실행기가 있을 때만). 층이 창에 붙을 때 처음 만든다. */
+    private val runtimeLink: InterventionRuntime.ScreenLink? by lazy {
+        runtime?.let {
+            InterventionRuntime.ScreenLink(
+                grayscalePreview = InAppGrayscalePreview(filterTarget),
+                overlayPreview = overlayView,
+                guideParent = layer,
+                cardVisible = { screen.root.visibility == View.VISIBLE && layer.hasWindowFocus() },
+                onTick = { tick() }
+            )
+        }
+    }
+    // 12-02: 생성자 안의 `driver`는 생성자 인자(기본값으로 새로 만든 판단기)를 가리키므로, 실행기가 있을 때도 같은 판단기에
+    // 명령이 가도록 버튼은 반드시 속성(this.driver)을 쓴다.
+    private val sheet = ConfirmSheet(context, onAccept = { this.driver.accept() }, onDecline = { this.driver.decline() })
     private val screen = InterventionScreen(context,
-        onPause = { driver.pause() }, onResume = { driver.resume() }, onCancelToday = { driver.cancelToday() },
-        onAcknowledgeEnd = { driver.acknowledgeEnd(it); tick() })
+        onPause = { this.driver.pause() }, onResume = { this.driver.resume() }, onCancelToday = { this.driver.cancelToday() },
+        onAcknowledgeEnd = { this.driver.acknowledgeEnd(it); tick() })
     /** 1단계 화면에는 화면 제목이 있으므로 안내 자체 제목은 끈다(최종 시각 보정). */
     private val guideConfig = GuideConfig(backdropAlpha = 0f, showTitle = false)
     private var guide: PostureGuideView? = null
@@ -257,13 +276,23 @@ class InterventionHost(
     val layer: FrameLayout = object : FrameLayout(context) {
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
-            if (autoTick) ticker.start({ isAttachedToWindow }) { tick() }
+            val link = runtimeLink
+            // 실행기가 있으면 실행기의 틱이 끝날 때마다 이 층을 다시 그린다(이 층은 판단기를 진행하지 않는다).
+            if (runtime != null && link != null) runtime.attachScreen(link)
+            else if (autoTick) ticker.start({ isAttachedToWindow }) { tick() }
         }
         override fun onDetachedFromWindow() {
             ticker.stop()
             scope.coroutineContext.cancelChildren() // 후보 조회 취소(결과가 떨어진 화면에 반영되지 않게)
-            // 효과 해제·3D 엔진 해제(새 화면이 새로 만든다). 회전 중에는 휴대폰 전체 효과를 그대로 두고 새 화면이 이어 그린다.
-            if (keepPhoneEffects()) removeGuide() else release()
+            val link = runtimeLink
+            if (runtime != null && link != null) {
+                // 12-02: 휴대폰 전체 효과는 실행기가 계속 건다(앱을 닫아도 개입 유지). 이 층의 3D 엔진만 해제한다.
+                runtime.detachScreen(link)
+                removeGuide()
+            } else {
+                // 효과 해제·3D 엔진 해제(새 화면이 새로 만든다). 회전 중에는 휴대폰 전체 효과를 그대로 두고 새 화면이 이어 그린다.
+                if (keepPhoneEffects()) removeGuide() else release()
+            }
             super.onDetachedFromWindow()
         }
     }.apply {
@@ -274,8 +303,9 @@ class InterventionHost(
     }
 
     fun tick() {
-        val settings = settingsStore.load()
-        val v = driver.step(clock.mono(), clock.wall(), SystemClock.elapsedRealtime(), settings, extraAngle?.invoke())
+        // 12-02: 실행기가 있으면 실행기가 이미 진행한 판단기 결과를 그대로 그린다(여기서 진행하지 않는다).
+        val v = if (runtime != null) driver.view
+        else driver.step(clock.mono(), clock.wall(), SystemClock.elapsedRealtime(), settingsStore.load(), extraAngle?.invoke())
         val st = driver.lastState
         if (st == null) {
             // 상태 없음: 아무것도 띄우지 않고 후보도 조회하지 않는다.
@@ -284,6 +314,10 @@ class InterventionHost(
         }
         if (st.session == SessionState.IDLE && lastSession != SessionState.IDLE) loadCandidates()
         lastSession = st.session
+        if (runtime != null) {
+            renderScreen(v, alertWanted = runtime.alertWanted, guidance = runtime.currentGuidance)
+            return
+        }
         val inSession = st.session == SessionState.ACTIVE || st.session == SessionState.PAUSED
         // 개발자 모드의 다른 앱 위 시험이 켜져 있으면: 실제 세션이 있으면 시험을 끄고, 없으면 휴대폰 전체 효과를 건드리지 않는다.
         if (phoneWide && DevPhoneEffectTest.active && inSession) DevPhoneEffectTest.stop("실제 개입 세션 시작")
@@ -294,17 +328,22 @@ class InterventionHost(
             effectsShown = true
         }
         if (alertWanted) showAlertGuide() else hideAlertGuide()
+        if (v is InterventionView.Running) driver.lastFrame?.guidance?.let {
+            // 목표 시각 안내(TargetTimeGuidance): 시점마다 한 번만 나오므로 나온 그 프레임에 토스트로도 띄운다.
+            currentGuidance = it
+            Toast.makeText(context.applicationContext, it, Toast.LENGTH_LONG).show()
+        }
+        renderScreen(v, alertWanted, currentGuidance)
+    }
+
+    /** 확인 시트·개입 화면 카드(앱 안). [alertWanted]면 3D 안내 팝업이 떠 있으므로 카드 안내는 내린다. */
+    private fun renderScreen(v: InterventionView, alertWanted: Boolean, guidance: String?) {
         when (v) {
             InterventionView.None -> { sheet.hide(); showScreen(false); removeGuide() }
             is InterventionView.Confirm -> { showScreen(false); removeGuide(); sheet.show(v) }
             is InterventionView.Running -> {
                 sheet.hide()
-                driver.lastFrame?.guidance?.let {
-                    // 목표 시각 안내(TargetTimeGuidance): 시점마다 한 번만 나오므로 나온 그 프레임에 토스트로도 띄운다.
-                    currentGuidance = it
-                    Toast.makeText(context.applicationContext, it, Toast.LENGTH_LONG).show()
-                }
-                screen.setGuidance(if (v.paused) null else currentGuidance)
+                screen.setGuidance(if (v.paused) null else guidance)
                 screen.render(v)
                 showScreen(true)
                 // 흑백 단계 안내가 떠 있으면 카드 안내는 내린다(3D 엔진을 둘 띄우지 않는다).
@@ -333,6 +372,7 @@ class InterventionHost(
 
     /** 효과를 모두 내리고 3D 엔진을 해제한다. 개발자 모드의 다른 앱 위 시험 중이면 휴대폰 전체 효과는 그 시험에 맡긴다. */
     fun release() {
+        if (runtime != null) { removeGuide(); return } // 휴대폰 전체 효과·팝업은 실행기가 관리한다
         if (!(phoneWide && DevPhoneEffectTest.active)) renderer.release()
         effectsShown = false
         removeGuide()
