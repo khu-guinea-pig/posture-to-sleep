@@ -47,11 +47,11 @@ object MeasurementCompletion {
     }
 
     /**
-     * 측정 종료 시각(`measurement_ended_at`): 시작일(한국 날짜) 다음에 오는 첫 일요일 12:00(KST).
-     * 시작 요일이 달라도 모두 토요일 밤까지 측정하고 일요일 밤부터 개입하도록 맞춘다. 워커는 이 시각 직전
-     * 72시간(목·금·토 밤)의 샘플로 군집화한다.
+     * 측정 종료 시각(`measurement_ended_at`): 시작일(한국 날짜) 다음에 오는 첫 월요일 12:00(KST).
+     * 금요일 시작 참여자용 빌드: 일요일 밤까지 측정하고 월요일 밤부터 개입한다. 워커는 이 시각 직전
+     * 72시간(금·토·일 밤)의 샘플로 군집화한다.
      */
     fun endOf(startedAt: Instant): Instant =
-        startedAt.atZone(ZONE).toLocalDate().with(TemporalAdjusters.next(DayOfWeek.SUNDAY))
+        startedAt.atZone(ZONE).toLocalDate().with(TemporalAdjusters.next(DayOfWeek.MONDAY))
             .atTime(END_TIME).atZone(ZONE).toInstant()
 }

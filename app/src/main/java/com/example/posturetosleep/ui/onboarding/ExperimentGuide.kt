@@ -20,11 +20,11 @@ import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
 /**
- * 실험 일정(토요일까지 측정 + 일요일부터 개입 3일). 측정 시작 시각이 있으면 그 날짜, 없으면 오늘을 첫날로 본다.
- * 개입 첫날은 시작일 다음 첫 일요일로, 측정 종료 규칙([MeasurementCompletion.endOf])과 같다. 순수 로직.
+ * 실험 일정(일요일까지 측정 + 월요일부터 개입 3일). 측정 시작 시각이 있으면 그 날짜, 없으면 오늘을 첫날로 본다.
+ * 개입 첫날은 시작일 다음 첫 월요일로, 측정 종료 규칙([MeasurementCompletion.endOf])과 같다. 순수 로직.
  */
 data class ExperimentSchedule(val start: LocalDate, val fromStartDate: Boolean) {
-    val interventionStart: LocalDate get() = start.with(TemporalAdjusters.next(DayOfWeek.SUNDAY))
+    val interventionStart: LocalDate get() = start.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
     val measureEnd: LocalDate get() = interventionStart.minusDays(1)
     val interventionEnd: LocalDate get() = interventionStart.plusDays(INTERVENTION_DAYS - 1L)
 

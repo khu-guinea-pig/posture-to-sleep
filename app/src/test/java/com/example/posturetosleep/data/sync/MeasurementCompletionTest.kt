@@ -20,7 +20,7 @@ import org.junit.Test
 
 class MeasurementCompletionTest {
     private val started = Instant.parse("2026-11-20T00:00:00Z") // 금 09:00 KST
-    private val ended = Instant.parse("2026-11-22T03:00:00Z") // 일 12:00 KST
+    private val ended = Instant.parse("2026-11-23T03:00:00Z") // 월 12:00 KST
 
     private fun input(
         start: Instant? = started,
@@ -43,23 +43,23 @@ class MeasurementCompletionTest {
     @Test fun alreadyCreated() = assertEquals(Decision.ALREADY_CREATED, MeasurementCompletion.decide(input(already = true)))
 
     @Test
-    fun tuesdayWednesdayThursdayStartsAllEndOnTheSameSundayNoon() {
-        val sundayNoon = Instant.parse("2026-12-06T03:00:00Z") // 12-06(일) 12:00 KST
+    fun fridaySaturdaySundayStartsAllEndOnTheSameMondayNoon() {
+        val mondayNoon = Instant.parse("2026-12-07T03:00:00Z") // 12-07(월) 12:00 KST
         for (start in listOf(
-            "2026-12-01T00:00:00Z", // 화 09:00 KST
-            "2026-12-02T14:59:59Z", // 수 23:59:59 KST
-            "2026-12-02T15:00:00Z"  // 목 00:00 KST
-        )) assertEquals(start, sundayNoon, MeasurementCompletion.endOf(Instant.parse(start)))
+            "2026-12-04T00:00:00Z", // 금 09:00 KST
+            "2026-12-05T14:59:59Z", // 토 23:59:59 KST
+            "2026-12-05T15:00:00Z"  // 일 00:00 KST
+        )) assertEquals(start, mondayNoon, MeasurementCompletion.endOf(Instant.parse(start)))
     }
 
     @Test
     fun usesTheKoreanDateNotTheUtcDate() =
-        // UTC로는 토 23:00이지만 한국 날짜로는 일 08:00이므로 다음 주 일요일이 끝이다
-        assertEquals(Instant.parse("2026-12-13T03:00:00Z"), MeasurementCompletion.endOf(Instant.parse("2026-12-05T23:00:00Z")))
+        // UTC로는 일 23:00이지만 한국 날짜로는 월 08:00이므로 다음 주 월요일이 끝이다
+        assertEquals(Instant.parse("2026-12-14T03:00:00Z"), MeasurementCompletion.endOf(Instant.parse("2026-12-06T23:00:00Z")))
 
     @Test
-    fun aSundayStartEndsTheFollowingSunday() =
-        assertEquals(Instant.parse("2026-12-13T03:00:00Z"), MeasurementCompletion.endOf(Instant.parse("2026-12-06T01:00:00Z")))
+    fun aMondayStartEndsTheFollowingMonday() =
+        assertEquals(Instant.parse("2026-12-14T03:00:00Z"), MeasurementCompletion.endOf(Instant.parse("2026-12-07T01:00:00Z")))
 
     // ---- 엔진 연결 ----
 
@@ -84,7 +84,7 @@ class MeasurementCompletionTest {
         val payload = Json.parseToJsonElement(event.payloadJson).jsonObject
         assertEquals(setOf("measurement_started_at", "measurement_ended_at"), payload.keys)
         assertEquals("2026-11-20T00:00:00.000Z", payload.getValue("measurement_started_at").jsonPrimitive.content)
-        assertEquals("2026-11-22T03:00:00.000Z", payload.getValue("measurement_ended_at").jsonPrimitive.content)
+        assertEquals("2026-11-23T03:00:00.000Z", payload.getValue("measurement_ended_at").jsonPrimitive.content)
         assertEquals(SyncStatus.SYNCED, event.syncStatus)
         assertTrue(api.serverEvents.containsKey(event.eventId))
     }

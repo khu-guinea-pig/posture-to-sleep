@@ -20,31 +20,31 @@ class ExperimentGuideTest {
 
     @Test
     fun scheduleStartsFromMeasurementStartInLocalDate() {
-        // UTC 11-30 16:00 = 서울 12-01 01:00
-        val s = ExperimentSchedule.from("2026-11-30T16:00:00.000Z", seoul, today)
+        // UTC 12-03 16:00 = 서울 12-04(금) 01:00
+        val s = ExperimentSchedule.from("2026-12-03T16:00:00.000Z", seoul, today)
         assertTrue(s.fromStartDate)
-        assertEquals(LocalDate.of(2026, 12, 1), s.start)
-        assertEquals(LocalDate.of(2026, 12, 5), s.measureEnd) // 토
-        assertEquals(LocalDate.of(2026, 12, 6), s.interventionStart) // 일
-        assertEquals(LocalDate.of(2026, 12, 8), s.interventionEnd)
-        assertEquals(5, s.measureDays)
-        assertEquals(8, s.days.size)
-        assertTrue(s.isMeasuring(LocalDate.of(2026, 12, 5)))
-        assertFalse(s.isMeasuring(LocalDate.of(2026, 12, 6)))
+        assertEquals(LocalDate.of(2026, 12, 4), s.start)
+        assertEquals(LocalDate.of(2026, 12, 6), s.measureEnd) // 일
+        assertEquals(LocalDate.of(2026, 12, 7), s.interventionStart) // 월
+        assertEquals(LocalDate.of(2026, 12, 9), s.interventionEnd)
+        assertEquals(3, s.measureDays)
+        assertEquals(6, s.days.size)
+        assertTrue(s.isMeasuring(LocalDate.of(2026, 12, 6)))
+        assertFalse(s.isMeasuring(LocalDate.of(2026, 12, 7)))
     }
 
     @Test
-    fun everyStartDayEndsMeasurementOnSaturday() {
-        for ((day, measureDays) in listOf(2 to 4, 3 to 3, 6 to 7)) { // 수, 목, 일
+    fun everyStartDayEndsMeasurementOnSunday() {
+        for ((day, measureDays) in listOf(3 to 4, 4 to 3, 7 to 7)) { // 목, 금, 월
             val s = ExperimentSchedule(LocalDate.of(2026, 12, day), true)
             assertEquals(measureDays, s.measureDays)
-            assertEquals(DayOfWeek.SATURDAY, s.measureEnd.dayOfWeek)
+            assertEquals(DayOfWeek.SUNDAY, s.measureEnd.dayOfWeek)
         }
     }
 
     @Test
     fun interventionStartsOnTheMeasurementEndDate() {
-        // 앱의 측정 종료(일 12:00 KST)와 안내 화면의 개입 첫날이 같은 날이어야 한다
+        // 앱의 측정 종료(월 12:00 KST)와 안내 화면의 개입 첫날이 같은 날이어야 한다
         for (raw in listOf("2026-12-01T00:00:00.000Z", "2026-12-02T15:00:00.000Z", "2026-12-05T23:00:00.000Z")) {
             val s = ExperimentSchedule.from(raw, seoul, today)
             assertEquals(MeasurementCompletion.endOf(UtcTime.parse(raw)).atZone(seoul).toLocalDate(), s.interventionStart)
