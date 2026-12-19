@@ -109,7 +109,17 @@ flowchart LR
 참여자 3명을 대상으로 측정 단계와 개입 단계로 나누어 실기기 실험을 진행했습니다.
 실험 데이터는 개인정보 보호를 위해 저장소에 포함하지 않습니다.
 
+### 사용자 인터뷰
+
+실험 참여자 3명에게 개입 전과 후에 설문 인터뷰를 진행했습니다.
+
+- **사전** — 취침 전 스마트폰 사용 습관, 취침 지연 척도(BPS), 폰 사용을 줄이려 시도한 방법을 물었습니다.
+- **사후** — 알림 시점, 자세 안내와 자세 후보의 적절성, 흑백화·세로줄 개입 경험, 수면 변화, 사용성 척도(SUS)를 물었습니다.
+- **과제** — 응답에서 개입 강도 조정, 일시정지 안내, 알림 시점 같은 개선 과제를 정리했습니다.
+
+참여자는 번호로만 표기하며, 표본이 작아 일반화할 수는 없습니다. 자세한 내용은 [사용자 인터뷰](docs/user-interview.md)에 정리했습니다.
+
 ## 더 보기
 
-- [제품 동작과 검증 기준](docs/requirements.md) · [시스템 구조](docs/architecture.md) · [데이터·API 규약](docs/data-contract.md) · [역할 분배](docs/roles.md)
+- [제품 동작과 검증 기준](docs/requirements.md) · [시스템 구조](docs/architecture.md) · [데이터·API 규약](docs/data-contract.md) · [역할 분배](docs/roles.md) · [사용자 인터뷰](docs/user-interview.md)
 - [bed-entry-demo](https://github.com/hyroh5/bed-entry-demo): 입면 자세 데이터 수집 앱(iOS)과 분석 노트북
