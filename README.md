@@ -119,6 +119,15 @@ flowchart LR
 
 참여자는 번호로만 표기하며, 표본이 작아 일반화할 수는 없습니다. 자세한 내용은 [사용자 인터뷰](docs/user-interview.md)에 정리했습니다.
 
+## 데모 영상
+
+<table>
+  <tr><th>앱 구성 → 권한 설정 → 자세 유도 개입 → 일시정지 (1분 23초)</th></tr>
+  <tr><td align="center">
+    <video src="https://github.com/user-attachments/assets/a5ebcc44-9d49-4af2-aec7-dce90690136f" width="320" controls muted></video>
+  </td></tr>
+</table>
+
 ## 더 보기
 
 - [제품 동작과 검증 기준](docs/requirements.md) · [시스템 구조](docs/architecture.md) · [데이터·API 규약](docs/data-contract.md) · [역할 분배](docs/roles.md) · [사용자 인터뷰](docs/user-interview.md)
