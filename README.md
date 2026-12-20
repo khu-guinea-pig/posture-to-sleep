@@ -109,6 +109,15 @@ flowchart LR
 참여자 3명을 대상으로 측정 단계와 개입 단계로 나누어 실기기 실험을 진행했습니다.
 실험 데이터는 개인정보 보호를 위해 저장소에 포함하지 않습니다.
 
+## 기능 시연
+
+<table>
+  <tr><th>앱 구성 → 권한 설정 → 자세 유도 개입 → 일시정지 (1분 23초)</th></tr>
+  <tr><td align="center">
+    <video src="https://github.com/user-attachments/assets/a5ebcc44-9d49-4af2-aec7-dce90690136f" width="320" controls muted></video>
+  </td></tr>
+</table>
+
 ## 더 보기
 
 - [제품 동작과 검증 기준](docs/requirements.md) · [시스템 구조](docs/architecture.md) · [데이터·API 규약](docs/data-contract.md) · [역할 분배](docs/roles.md)
